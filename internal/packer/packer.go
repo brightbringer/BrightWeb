@@ -57,6 +57,18 @@ type LayerSolidBlock struct {
 	StoredSize int64 `json:"stored_size"`
 }
 
+// SiteMetadata carries optional Zero-Trace site/card metadata inside Frame 0 (Manifest-First).
+// Because it lives inside the optical video frames (and is encrypted under YTPUB001 when passwords
+// are set), playlist chains can display real button titles, icons, summaries & categories without
+// ever using public YouTube video titles or descriptions!
+type SiteMetadata struct {
+	Title    string `json:"title,omitempty"`
+	Subtitle string `json:"subtitle,omitempty"`
+	Icon     string `json:"icon,omitempty"`
+	Category string `json:"category,omitempty"`
+	Version  string `json:"version,omitempty"`
+}
+
 // ContainerManifest is embedded in the Manifest-First frames (first 2-5s of every video).
 type ContainerManifest struct {
 	Version         int               `json:"version"`
@@ -70,6 +82,7 @@ type ContainerManifest struct {
 	SolidStoredSize int64             `json:"solid_stored_size,omitempty"`
 	SolidBlocks     []LayerSolidBlock `json:"solid_blocks,omitempty"` // v3 hybrid per-layer solid blocks
 	Files           []PackedFileEntry `json:"files"`
+	SiteMeta        *SiteMetadata     `json:"site_meta,omitempty"` // Zero-Trace Frame-0 site/button metadata
 	IsCatalog       bool              `json:"is_catalog,omitempty"`
 	CatalogLabel    string            `json:"catalog_label,omitempty"`
 	// Incremental Sync / Delta Chain metadata (file-level self-contained deltas, zero cascade corruption!)

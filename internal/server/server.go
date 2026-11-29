@@ -273,6 +273,8 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/media/probe-duration", s.handleProbeMediaDuration)
 	s.mux.HandleFunc("/api/preview/gif", s.handlePreviewGIF)
 	s.mux.HandleFunc("/api/preview/audio", s.handlePreviewAudio)
+	s.mux.HandleFunc("/api/chromakey/resolve", s.handleResolveChromaKey)
+	s.mux.HandleFunc("/api/chromakey/inspect", s.handleInspectChromaKey)
 
 	s.mux.HandleFunc("/api/vault/create", s.handleVaultCreate)
 	s.mux.HandleFunc("/api/vault/unlock", s.handleVaultUnlock)
@@ -1733,8 +1735,9 @@ type encodeJobOpts struct {
 	MusicSeed        uint64   // optional custom melody seed
 	DurationSource   string   // "files" (default), "video", "audio"
 	PaddingMode      string   // "auto" (auto-soften + uniform texture), "spread", "start"
-	CrossFECMode     string   // "auto", "max" (K=6,M=2), "high" (K=8,M=2), "off"
-	PublicPasswords  []string // non-empty => Public Share mode (1..5 layered passwords, zero vault DEK!)
+	CrossFECMode     string            // "auto", "max" (K=6,M=2), "high" (K=8,M=2), "off"
+	PublicPasswords  []string          // non-empty => Public Share mode (1..5 layered passwords, zero vault DEK!)
+	VisualStyle      codec.VisualStyle // Optional Visual Studio settings (hue, vignette strength, fractal params/focus, motion prompt)
 }
 
 func resolveMediaInput(tools media.ToolStatus, ytOpts youtube.YtDlpOptions, rawSource, tempDir string, audioOnly bool) (string, error) {
@@ -1838,8 +1841,9 @@ func (s *Server) handleUploadPath(w http.ResponseWriter, r *http.Request) {
 		MusicSeed        uint64   `json:"music_seed"`
 		DurationSource   string   `json:"duration_source"`
 		PaddingMode      string   `json:"padding_mode"`
-		CrossFECMode     string   `json:"cross_fec_mode"`
-		PublicPasswords  []string `json:"public_passwords"`
+		CrossFECMode     string            `json:"cross_fec_mode"`
+		PublicPasswords  []string          `json:"public_passwords"`
+		VisualStyle      codec.VisualStyle `json:"visual_style"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || strings.TrimSpace(req.Path) == "" {
 		writeError(w, 400, "informe o caminho do arquivo ou pasta")
@@ -1875,6 +1879,7 @@ func (s *Server) handleUploadPath(w http.ResponseWriter, r *http.Request) {
 		PaddingMode:      req.PaddingMode,
 		CrossFECMode:     req.CrossFECMode,
 		PublicPasswords:  req.PublicPasswords,
+		VisualStyle:      req.VisualStyle,
 	})
 	writeJSON(w, job)
 }
@@ -1904,8 +1909,9 @@ func (s *Server) handleUploadPaths(w http.ResponseWriter, r *http.Request) {
 		MusicSeed        uint64   `json:"music_seed"`
 		DurationSource   string   `json:"duration_source"`
 		PaddingMode      string   `json:"padding_mode"`
-		CrossFECMode     string   `json:"cross_fec_mode"`
-		PublicPasswords  []string `json:"public_passwords"`
+		CrossFECMode     string            `json:"cross_fec_mode"`
+		PublicPasswords  []string          `json:"public_passwords"`
+		VisualStyle      codec.VisualStyle `json:"visual_style"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || len(req.Paths) == 0 {
 		writeError(w, 400, "nenhum arquivo ou pasta selecionado")
@@ -1953,6 +1959,7 @@ func (s *Server) handleUploadPaths(w http.ResponseWriter, r *http.Request) {
 		PaddingMode:      req.PaddingMode,
 		CrossFECMode:     req.CrossFECMode,
 		PublicPasswords:  req.PublicPasswords,
+		VisualStyle:      req.VisualStyle,
 	})
 	writeJSON(w, job)
 }
@@ -1997,6 +2004,7 @@ func (s *Server) handleUploadFiles(w http.ResponseWriter, r *http.Request) {
 		paddingMode      string
 		crossFECMode     string
 		publicPasswords  []string
+		visualStyle      codec.VisualStyle
 		relPaths         []string
 		modTimes         []string
 		diskPaths        []string
@@ -2100,6 +2108,8 @@ func (s *Server) handleUploadFiles(w http.ResponseWriter, r *http.Request) {
 				} else if val != "" {
 					publicPasswords = append(publicPasswords, val)
 				}
+			case "visual_style":
+				_ = json.Unmarshal([]byte(val), &visualStyle)
 			case "rel_paths":
 				relPaths = append(relPaths, val)
 			case "mod_times":
@@ -2157,6 +2167,7 @@ func (s *Server) handleUploadFiles(w http.ResponseWriter, r *http.Request) {
 		PaddingMode:      paddingMode,
 		CrossFECMode:     crossFECMode,
 		PublicPasswords:  publicPasswords,
+		VisualStyle:      visualStyle,
 	})
 	writeJSON(w, job)
 }
@@ -2342,9 +2353,9 @@ func (s *Server) startEncodeJobOpts(inputs []packer.InputFile, req encodeJobOpts
 		}
 		outVideo := filepath.Join(s.stagingDir, fileBase+outExt)
 
-		// Optional external host video & audio resolution (local file or URL via yt-dlp)
-		var hostVideoPath, customAudioPath string
-		if strings.TrimSpace(req.HostVideoSource) != "" || (req.AudioMode == "file" && strings.TrimSpace(req.AudioSource) != "") {
+		// Optional external host video, audio & chroma-key foreground resolution (local file or URL via yt-dlp)
+		var hostVideoPath, customAudioPath, chromaKeyPath string
+		if strings.TrimSpace(req.HostVideoSource) != "" || (req.AudioMode == "file" && strings.TrimSpace(req.AudioSource) != "") || req.VisualStyle.ChromaKey.HasMedia() {
 			mediaTmpDir := filepath.Join(s.stagingDir, "media_tmp", contUUID)
 			defer os.RemoveAll(mediaTmpDir)
 			ytOpts := s.ytDlpOpts()
@@ -2365,6 +2376,15 @@ func (s *Server) startEncodeJobOpts(inputs []packer.InputFile, req encodeJobOpts
 					return
 				}
 				customAudioPath = ap
+			}
+			if req.VisualStyle.ChromaKey.HasMedia() {
+				s.updateJobETA(job, 34, "Preparando vídeo/imagem Chroma Key ou Logo em primeiro plano...", "alguns segundos...", "")
+				ckp, _, err := ResolveChromaKeyMedia(tools, ytOpts, req.VisualStyle.ChromaKey.Source)
+				if err != nil {
+					s.finishJob(job, nil, err)
+					return
+				}
+				chromaKeyPath = ckp
 			}
 		}
 
@@ -2392,6 +2412,7 @@ func (s *Server) startEncodeJobOpts(inputs []packer.InputFile, req encodeJobOpts
 
 		stats, err := codec.EncodeStreamToVideo(codec.VideoEncodeOptions{
 			FFmpegPath:     tools.FFmpegPath,
+			FFprobePath:    tools.FFprobePath,
 			OutputPath:     outVideo,
 			ResolutionCode: resCode,
 			ProfileCode:    profCode,
@@ -2405,6 +2426,7 @@ func (s *Server) startEncodeJobOpts(inputs []packer.InputFile, req encodeJobOpts
 			MaskIntensity:  codec.ParseMaskIntensity(req.MaskIntensity),
 			HideHeaderBar:  req.HideHeaderBar,
 			HostVideoPath:  hostVideoPath,
+			ChromaKeyPath:  chromaKeyPath,
 			AudioMode:      req.AudioMode,
 			AudioPath:      customAudioPath,
 			MusicOpts: codec.MusicOptions{
@@ -2414,6 +2436,7 @@ func (s *Server) startEncodeJobOpts(inputs []packer.InputFile, req encodeJobOpts
 				Prompt:      req.MusicPrompt,
 				Seed:        req.MusicSeed,
 			},
+			VisualStyle:  req.VisualStyle,
 			TargetFrames: targetFrames,
 			PaddingMode:  req.PaddingMode,
 			CrossFECMode: req.CrossFECMode,

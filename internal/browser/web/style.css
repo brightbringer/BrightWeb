@@ -560,3 +560,97 @@ label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px
   background: var(--btn-grad); color: var(--primary-fg); border-color: transparent;
   box-shadow: 0 0 12px rgba(244, 213, 122, .45);
 }
+
+/* Estúdio Visual & Prévia Expandida */
+.preview-studio-card {
+  width: min(95vw, 1140px) !important; max-height: 92vh; display: flex; flex-direction: column; overflow: hidden;
+  border: 1px solid var(--primary);
+}
+.preview-studio-grid {
+  display: grid; grid-template-columns: minmax(0, 1.45fr) 340px; gap: 16px;
+  padding: 14px 18px 16px; overflow: hidden; flex: 1; min-height: 0;
+}
+@media (max-width: 900px) {
+  .preview-studio-grid { grid-template-columns: 1fr; overflow: auto; }
+}
+.preview-studio-stage-col {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 0;
+}
+.preview-focus-stage {
+  position: relative; width: 100%; aspect-ratio: 16 / 9; max-height: 68vh;
+  background: #000; border-radius: 10px; border: 1px solid var(--border); overflow: hidden;
+  display: flex; align-items: center; justify-content: center; user-select: none;
+}
+.preview-focus-stage.focusable { cursor: crosshair; }
+.preview-focus-stage img {
+  width: 100%; height: 100%; object-fit: contain; display: block; pointer-events: none;
+}
+.preview-focus-dot {
+  position: absolute; width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 50%;
+  border: 2px solid var(--primary); box-shadow: 0 0 0 2px rgba(0,0,0,.7), 0 0 12px rgba(244,213,122,.9);
+  pointer-events: none; transition: left .06s linear, top .06s linear;
+}
+.preview-focus-dot::before, .preview-focus-dot::after {
+  content: ''; position: absolute; background: var(--primary);
+}
+.preview-focus-dot::before { left: 50%; top: -5px; width: 1.5px; height: 28px; margin-left: -.75px; }
+.preview-focus-dot::after  { top: 50%; left: -5px; height: 1.5px; width: 28px; margin-top: -.75px; }
+.preview-loading-pill {
+  position: absolute; bottom: 10px; right: 10px; padding: 4px 10px; border-radius: 99px;
+  background: rgba(15,23,42,.88); border: 1px solid var(--primary); color: var(--text);
+  font-size: 11px; font-weight: 600; pointer-events: none;
+}
+.preview-studio-controls {
+  display: flex; flex-direction: column; gap: 10px; overflow-y: auto; padding-right: 4px;
+}
+.vs-sec {
+  background: rgba(15,23,42,.65); border: 1px solid var(--border); border-radius: 10px; padding: 9px 11px;
+}
+.vs-sec-title { font-size: 11.5px; font-weight: 700; color: var(--text); margin-bottom: 6px; }
+.vs-slider-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+.vs-slider-head label { margin: 0; font-size: 11px; }
+.vs-val { font-size: 11px; font-weight: 700; color: var(--primary); font-variant-numeric: tabular-nums; }
+.preview-studio-controls input[type="range"] { width: 100%; margin: 3px 0 0; accent-color: var(--primary); }
+.hue-slider {
+  -webkit-appearance: none; appearance: none; height: 8px; border-radius: 99px;
+  background: linear-gradient(90deg, #00e5ff, #3b82f6, #a855f7, #ec4899, #ef4444, #f59e0b, #22c55e, #00e5ff);
+  outline: none;
+}
+.vs-scale-hints { display: flex; justify-content: space-between; font-size: 10px; color: var(--muted); margin-top: 2px; }
+.vs-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.vs-chip {
+  background: var(--surface2); border: 1px solid var(--border); color: var(--text);
+  border-radius: 99px; padding: 3px 8px; font-size: 10.5px; cursor: pointer;
+}
+.vs-chip:hover { border-color: var(--primary); color: var(--primary); }
+.vs-quick-row {
+  display: flex; align-items: center; gap: 10px; margin-top: 7px; padding-top: 6px;
+  border-top: 1px dashed rgba(148,163,184,.2); font-size: 11.5px;
+}
+.vs-quick-row input[type="range"] { flex: 1; margin: 0; accent-color: var(--primary); }
+.vs-active-badge {
+  margin-top: 6px; padding: 4px 8px; border-radius: 7px; font-size: 11px; color: var(--primary);
+  background: rgba(244,213,122,.1); border: 1px solid rgba(244,213,122,.35);
+}
+
+/* Built-in BrightWeb Web Builder Modal */
+.wb-modal { width: min(1240px, 96vw); height: min(88vh, 840px); display: flex; flex-direction: column; overflow: hidden; }
+.wb-layout { flex: 1; display: grid; grid-template-columns: 440px 1fr; min-height: 0; overflow: hidden; }
+@media (max-width: 960px) { .wb-layout { grid-template-columns: 1fr; overflow-y: auto; } }
+.wb-editor { overflow-y: auto; padding: 12px 14px; border-right: 1px solid var(--border); display: flex; flex-direction: column; gap: 10px; }
+.wb-sec { background: var(--surface2); border: 1px solid var(--border); border-radius: 10px; padding: 10px; }
+.wb-sec-title { font-size: 11.5px; font-weight: 700; color: var(--primary); margin-bottom: 7px; }
+.wb-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.wb-blocks-list { display: flex; flex-direction: column; gap: 8px; padding-bottom: 18px; }
+.wb-blk { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 9px 10px; }
+.wb-blk-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 6px; }
+.wb-blk-tag { font-size: 11.5px; font-weight: 700; color: var(--text); }
+.wb-blk-acts { display: flex; gap: 3px; }
+.wb-blk-acts button { padding: 2px 6px; font-size: 11px; border-radius: 5px; border: 1px solid var(--border); background: var(--surface2); color: var(--text); cursor: pointer; }
+.wb-blk-acts button:hover { border-color: var(--primary); color: var(--primary); }
+.wb-blk input[type="text"], .wb-blk textarea, .wb-blk select { width: 100%; font-size: 12px; padding: 6px 8px; margin-top: 4px; border-radius: 6px; border: 1px solid var(--border); background: rgba(0,0,0,.22); color: var(--text); }
+.wb-preview-col { display: flex; flex-direction: column; min-height: 0; background: #050811; }
+.wb-preview-bar { display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--border); background: var(--surface); }
+.wb-frame-wrap { flex: 1; display: flex; justify-content: center; align-items: stretch; padding: 10px; overflow: auto; }
+.wb-frame { width: 100%; height: 100%; border: 1px solid var(--border); border-radius: 10px; background: #070c18; transition: width .18s; }
+.wb-frame.mobile { width: 390px; max-width: 100%; }

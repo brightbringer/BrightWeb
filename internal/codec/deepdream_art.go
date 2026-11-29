@@ -569,3 +569,411 @@ func renderThemeJuliaTuring(dst *YUVFrame, frameIdx int, seed uint64, yMin, yMax
 		}
 	})
 }
+
+// ============================================================================
+// STYLED FRACTAL & DEEPDREAM RENDERERS (Custom Focus X/Y, Scale, Constants A/B, Hue & Motion)
+// ============================================================================
+
+func renderThemeMandelbrotStyled(dst *YUVFrame, frameIdx int, seed uint64, yMin, yMax float64, drawChroma bool, style VisualStyle) {
+	w, h := dst.Width, dst.Height
+	Y, U, V := dst.YPlane(), dst.UPlane(), dst.VPlane()
+	uvW := w / 2
+	chromaOnly := yMax <= yMin
+
+	fx, fy, sc, rotRad, effF := style.EffectiveCamera(frameIdx)
+	cycleF := math.Mod(math.Abs(effF), 480.0)
+	zoom := (0.055 / sc) * math.Pow(0.972, cycleF)
+	cx := -0.7436438870371587 + fx*0.032/sc + style.FractalParamA*0.22
+	cy := 0.1318259042053120 + fy*0.032/sc + style.FractalParamB*0.22
+	rot := effF*0.018 + rotRad + float64(seed&0x3F)*0.04
+	cosR, sinR := math.Cos(rot), math.Sin(rot)
+	aspect := float64(w) / float64(h)
+	maxIter := 180 + int(cycleF*2.2)
+	if maxIter > 720 {
+		maxIter = 720
+	}
+	palShift := effF*0.008 + float64((seed>>8)&0xFF)/256.0
+	hueRad := float64((seed>>16)&0xFF)/256.0*0.85 + style.EffectiveHueDeg(frameIdx)*math.Pi/180.0
+	hueMat := makeHueMatrix(hueRad)
+
+	evalMandel := func(cr, ci float64) (float64, float64, float64) {
+		zr, zi := 0.0, 0.0
+		iter := 0
+		var zr2, zi2 float64
+		minTrap := 1e9
+		for iter < maxIter {
+			zr2, zi2 = zr*zr, zi*zi
+			if zr2+zi2 > 16.0 {
+				break
+			}
+			zi = 2.0*zr*zi + ci
+			zr = zr2 - zi2 + cr
+			iter++
+			if iter >= 3 {
+				if d := math.Abs(zr*zr - zi*zi); d < minTrap {
+					minTrap = d
+				}
+			}
+		}
+		var r, g, b float64
+		if iter == maxIter {
+			r, g, b = ddPaletteConi(math.Sqrt(minTrap)*1.8 + palShift)
+			r *= 0.45
+			g *= 0.45
+			b *= 0.45
+		} else {
+			nu := float64(iter) + 1.0 - math.Log(math.Log(zr2+zi2)*0.5/math.Ln2)/math.Ln2
+			r, g, b = ddPaletteConi(nu*0.036 + palShift)
+		}
+		return hueMat.apply(r, g, b)
+	}
+
+	if chromaOnly {
+		uvH := h / 2
+		ddParallelRows(uvH, func(y0, y1 int) {
+			for y := y0; y < y1; y++ {
+				ny := (float64(y)/float64(uvH) - 0.5) * 2.0 * zoom
+				row := y * uvW
+				for x := 0; x < uvW; x++ {
+					nx := (float64(x)/float64(uvW) - 0.5) * 2.0 * zoom * aspect
+					r, g, b := evalMandel(cx+nx*cosR-ny*sinR, cy+nx*sinR+ny*cosR)
+					_, cbv, crv := ddRGBToStudioYUV(r, g, b, 128, 128)
+					U[row+x], V[row+x] = cbv, crv
+				}
+			}
+		})
+		return
+	}
+	ddParallelRows(h, func(y0, y1 int) {
+		for y := y0; y < y1; y++ {
+			ny := (float64(y)/float64(h) - 0.5) * 2.0 * zoom
+			yOff := y * w
+			uvOff := (y >> 1) * uvW
+			evenY := (y & 1) == 0
+			for x := 0; x < w; x++ {
+				nx := (float64(x)/float64(w) - 0.5) * 2.0 * zoom * aspect
+				r, g, b := evalMandel(cx+nx*cosR-ny*sinR, cy+nx*sinR+ny*cosR)
+				yv, cbv, crv := ddRGBToStudioYUV(r, g, b, yMin, yMax)
+				Y[yOff+x] = yv
+				if drawChroma && evenY && (x&1) == 0 {
+					U[uvOff+(x>>1)] = cbv
+					V[uvOff+(x>>1)] = crv
+				}
+			}
+		}
+	})
+}
+
+func renderThemeDeepDreamL2Styled(dst *YUVFrame, frameIdx int, seed uint64, yMin, yMax float64, drawChroma bool, style VisualStyle) {
+	w, h := dst.Width, dst.Height
+	Y, U, V := dst.YPlane(), dst.UPlane(), dst.VPlane()
+	uvW := w / 2
+	chromaOnly := yMax <= yMin
+	aspect := float64(w) / float64(h)
+	fx, fy, sc, rotRad, effF := style.EffectiveCamera(frameIdx)
+	t := effF*0.065 + float64(seed&0xFF)*0.02
+	zoom := 0.96 / sc
+	cosR, sinR := math.Cos(rotRad), math.Sin(rotRad)
+	waveFreq := 11.5 * math.Max(0.35, 1.0+style.FractalParamA*0.55)
+	swirlMult := math.Max(0.25, 1.0+style.FractalParamB*0.65)
+	hueAngle := float64((seed>>16)&0xFF)/256.0*2.0*math.Pi + style.EffectiveHueDeg(frameIdx)*math.Pi/180.0
+	hueMat := makeHueMatrix(hueAngle)
+
+	type vortex struct{ x, y, strength float64 }
+	baseV := [6]vortex{
+		{-0.55, -0.18, 1.35}, {0.12, -0.25, -1.65}, {0.72, -0.32, 1.45},
+		{-0.22, 0.28, -1.25}, {0.48, 0.24, 1.50}, {-0.85, 0.35, 1.10},
+	}
+	var vx, vy [6]float64
+	for i, v := range baseV {
+		vx[i] = v.x + fx*0.95 + 0.14*math.Sin(t*0.7+float64(i)*1.3)
+		vy[i] = v.y + fy*0.65 + 0.12*math.Cos(t*0.6+float64(i)*1.7)
+	}
+
+	evalPixel := func(ox, oy float64) (float64, float64, float64) {
+		px := ox*cosR - oy*sinR
+		py := ox*sinR + oy*cosR
+		psi := py * 1.4
+		swirlGlow := 0.0
+		for i := 0; i < 6; i++ {
+			dx := px - vx[i]
+			dy := py - vy[i]
+			r2 := dx*dx + dy*dy + 0.035
+			psi += baseV[i].strength * swirlMult * 0.42 * math.Log(r2)
+			ang := math.Atan2(dy, dx)
+			psi += 0.14 * swirlMult * math.Sin(ang*2.0+t*0.8+float64(i)) / (1.0 + r2*3.5)
+			swirlGlow += math.Exp(-r2 * 5.2)
+		}
+		wave1 := math.Sin(psi*waveFreq - t*2.4)
+		wave2 := math.Sin((psi*waveFreq*2.0+px*4.5) + t*1.5)
+		ridge := 0.5 + 0.36*wave1 + 0.14*wave2
+		colT := 0.15 + 0.52*math.Min(1.0, swirlGlow*0.75) + 0.22*ridge + 0.05*math.Sin(px*1.5-t*0.4)
+		r, g, b := ddPaletteStarry(colT)
+		r, g, b = hueMat.apply(r, g, b)
+		shade := 0.62 + 0.55*ridge
+		return math.Min(255, r*shade), math.Min(255, g*shade), math.Min(255, b*shade)
+	}
+
+	if chromaOnly {
+		uvH := h / 2
+		ddParallelRows(uvH, func(y0, y1 int) {
+			for y := y0; y < y1; y++ {
+				py := (float64(y)/float64(uvH) - 0.5) * 2.0 * zoom
+				row := y * uvW
+				for x := 0; x < uvW; x++ {
+					px := (float64(x)/float64(uvW) - 0.5) * 2.0 * aspect * zoom
+					r, g, b := evalPixel(px, py)
+					_, cbv, crv := ddRGBToStudioYUV(r, g, b, 128, 128)
+					U[row+x], V[row+x] = cbv, crv
+				}
+			}
+		})
+		return
+	}
+	ddParallelRows(h, func(y0, y1 int) {
+		for y := y0; y < y1; y++ {
+			py := (float64(y)/float64(h) - 0.5) * 2.0 * zoom
+			yOff := y * w
+			uvOff := (y >> 1) * uvW
+			evenY := (y & 1) == 0
+			for x := 0; x < w; x++ {
+				px := (float64(x)/float64(w) - 0.5) * 2.0 * aspect * zoom
+				r, g, b := evalPixel(px, py)
+				yv, cbv, crv := ddRGBToStudioYUV(r, g, b, yMin, yMax)
+				Y[yOff+x] = yv
+				if drawChroma && evenY && (x&1) == 0 {
+					U[uvOff+(x>>1)] = cbv
+					V[uvOff+(x>>1)] = crv
+				}
+			}
+		}
+	})
+}
+
+func renderThemeDeepDreamL4Styled(dst *YUVFrame, frameIdx int, seed uint64, yMin, yMax float64, drawChroma bool, style VisualStyle) {
+	w, h := dst.Width, dst.Height
+	Y, U, V := dst.YPlane(), dst.UPlane(), dst.VPlane()
+	uvW := w / 2
+	chromaOnly := yMax <= yMin
+	aspect := float64(w) / float64(h)
+	fx, fy, sc, rotRad, effF := style.EffectiveCamera(frameIdx)
+
+	zProg := effF * 0.026
+	u := zProg - math.Floor(zProg)
+	rotBase := effF*0.015 + rotRad + float64(seed&0xFF)*0.025
+	colorT := effF*0.008 + float64((seed>>8)&0xFF)/256.0
+	hueRad := float64((seed>>16)&0xFF)/256.0*2.0*math.Pi + style.EffectiveHueDeg(frameIdx)*math.Pi/180.0
+	hueMat := makeHueMatrix(hueRad)
+	twistAmp := 0.32 + style.FractalParamA*0.35
+	orbFreq := 1.5 * math.Max(0.4, 1.0+style.FractalParamB*0.55)
+
+	var octScale, octW [4]float64
+	var wSum float64
+	for k := 0; k < 4; k++ {
+		lvl := float64(k) - u
+		octScale[k] = math.Pow(2.0, lvl) / sc
+		s := math.Sin(math.Pi * (lvl + 1.0) / 4.0)
+		octW[k] = s * s
+		wSum += octW[k]
+	}
+	invWSum := 1.0 / wSum
+
+	evalPixel := func(px, py float64) (float64, float64, float64) {
+		px -= fx * aspect * 0.85
+		py -= fy * 0.85
+		r0 := math.Hypot(px, py) + 1e-4
+		ang0 := math.Atan2(py, px) + rotBase + twistAmp*math.Sin(math.Log(r0)*2.0-zProg*2.0*math.Pi)
+		foldAng := math.Abs(math.Mod(ang0+10.0*math.Pi, math.Pi/3.0) - math.Pi/6.0)
+		cosF, sinF := math.Cos(foldAng), math.Sin(foldAng)
+
+		var eyeAcc, swirlAcc float64
+		for k := 0; k < 4; k++ {
+			wk := octW[k]
+			if wk < 1e-5 {
+				continue
+			}
+			rk := r0 * octScale[k]
+			ux := rk * cosF
+			uy := rk * sinF
+			cx := math.Mod(ux*orbFreq+100.0, 1.0) - 0.5
+			cy := math.Mod(uy*orbFreq+100.0, 1.0) - 0.5
+			dOrb := math.Hypot(cx, cy)
+			ring := math.Cos(dOrb*18.0-zProg*2.0*math.Pi) * math.Exp(-dOrb*3.0)
+			swirl := math.Sin(rk*6.283185 - foldAng*6.0)
+			eyeAcc += wk * ring
+			swirlAcc += wk * swirl
+		}
+		eyeAcc *= invWSum * 1.45
+		swirlAcc *= invWSum
+
+		val := 0.5 + 0.36*eyeAcc + 0.24*swirlAcc
+		r1, g1, b1 := ddPaletteStarry(val*0.85 + colorT)
+		r2, g2, b2 := ddPalettePsyche(val*0.55, colorT*1.3)
+		r, g, b := hueMat.apply(0.65*r1+0.35*r2, 0.65*g1+0.35*g2, 0.65*b1+0.35*b2)
+		shade := math.Max(0.28, math.Min(1.25, 0.72+0.55*eyeAcc))
+		return math.Min(255, r*shade), math.Min(255, g*shade), math.Min(255, b*shade)
+	}
+
+	if chromaOnly {
+		uvH := h / 2
+		ddParallelRows(uvH, func(y0, y1 int) {
+			for y := y0; y < y1; y++ {
+				py := (float64(y)/float64(uvH) - 0.5) * 2.0
+				row := y * uvW
+				for x := 0; x < uvW; x++ {
+					px := (float64(x)/float64(uvW) - 0.5) * 2.0 * aspect
+					r, g, b := evalPixel(px, py)
+					_, cbv, crv := ddRGBToStudioYUV(r, g, b, 128, 128)
+					U[row+x], V[row+x] = cbv, crv
+				}
+			}
+		})
+		return
+	}
+	ddParallelRows(h, func(y0, y1 int) {
+		for y := y0; y < y1; y++ {
+			py := (float64(y)/float64(h) - 0.5) * 2.0
+			yOff := y * w
+			uvOff := (y >> 1) * uvW
+			evenY := (y & 1) == 0
+			for x := 0; x < w; x++ {
+				px := (float64(x)/float64(w) - 0.5) * 2.0 * aspect
+				r, g, b := evalPixel(px, py)
+				yv, cbv, crv := ddRGBToStudioYUV(r, g, b, yMin, yMax)
+				Y[yOff+x] = yv
+				if drawChroma && evenY && (x&1) == 0 {
+					U[uvOff+(x>>1)] = cbv
+					V[uvOff+(x>>1)] = crv
+				}
+			}
+		}
+	})
+}
+
+func renderThemeJuliaTuringStyled(dst *YUVFrame, frameIdx int, seed uint64, yMin, yMax float64, drawChroma bool, style VisualStyle) {
+	w, h := dst.Width, dst.Height
+	Y, U, V := dst.YPlane(), dst.UPlane(), dst.VPlane()
+	uvW := w / 2
+	chromaOnly := yMax <= yMin
+	aspect := float64(w) / float64(h)
+	fx, fy, sc, rotRad, effF := style.EffectiveCamera(frameIdx)
+
+	const (
+		R           = 1.16
+		K           = 7.0
+		zoom0       = 0.008
+		cycleFrames = 38.0
+	)
+	th := 2.0 * math.Pi / K
+	lam := complex(R*math.Cos(th), R*math.Sin(th))
+	c := lam/4.0 - 1.0
+	// User FractalParamA / FractalParamB directly morph Julia's complex constant c!
+	c = complex(real(c)+style.FractalParamA*0.18, imag(c)+style.FractalParamB*0.18)
+	zp2 := (-1.0 + cmplx.Sqrt(-3.0-4.0*c)) / 2.0
+	cRe, cIm := real(c), imag(c)
+	zRe := real(zp2) + fx*0.32/sc
+	zIm := imag(zp2) + fy*0.32/sc
+
+	u := math.Mod(math.Abs(effF)*(K/cycleFrames), K)
+	baseZoom := zoom0
+	if math.Abs(style.FractalParamA) > 0.05 || math.Abs(style.FractalParamB) > 0.05 {
+		// Zoom out gracefully when user explores new Julia constants so full tendrils are visible!
+		baseZoom = 0.22
+	}
+	zoom := (baseZoom / sc) * math.Pow(R, -u)
+	maxIter := 340 + int(2.0*u)
+	baseAngle := float64(seed&0xFF)/256.0*2.0*math.Pi + rotRad
+	cosR, sinR := math.Cos(baseAngle), math.Sin(baseAngle)
+	palShift := effF*0.0045 + float64((seed>>8)&0xFF)/256.0
+	hueRad := float64((seed>>16)&0xFF)/256.0*2.0*math.Pi + style.EffectiveHueDeg(frameIdx)*math.Pi/180.0
+	hueMat := makeHueMatrix(hueRad)
+
+	logPeriod := K * math.Log(R)
+	turingPhase := 2.0 * math.Pi * (u / K)
+	tWave := effF * 0.045
+
+	evalPixel := func(sx, sy float64) (float64, float64, float64) {
+		dx := sx * zoom
+		dy := sy * zoom
+		zr := zRe + dx*cosR - dy*sinR
+		zi := zIm + dx*sinR + dy*cosR
+		dzr, dzi := 1.0, 0.0
+
+		iter := 0
+		var zr2, zi2 float64
+		for iter < maxIter {
+			zr2, zi2 = zr*zr, zi*zi
+			if zr2+zi2 > 64.0 {
+				break
+			}
+			ndzr := 2.0 * (zr*dzr - zi*dzi)
+			ndzi := 2.0 * (zr*dzi + zi*dzr)
+			dzr, dzi = ndzr, ndzi
+			zi = 2.0*zr*zi + cIm
+			zr = zr2 - zi2 + cRe
+			iter++
+		}
+
+		rScreen := math.Hypot(sx, sy) + 1e-4
+		logR := (math.Log(rScreen) / logPeriod) * 2.0 * math.Pi
+		angS := math.Atan2(sy, sx)
+		turing := 0.5 + 0.25*math.Sin(logR*2.0-turingPhase*2.0+0.6*math.Sin(angS*7.0+tWave*0.5)) +
+			0.25*math.Cos(angS*7.0-logR+turingPhase)
+
+		var r, g, b float64
+		if iter == maxIter {
+			r, g, b = ddPalettePsyche(0.62+turing*0.08, palShift)
+			r, g, b = r*0.42, g*0.42, b*0.42
+		} else {
+			r2 := zr2 + zi2
+			modZ := math.Sqrt(r2)
+			modDZ := math.Hypot(dzr, dzi) + 1e-18
+			dist := (0.5 * modZ * math.Log(modZ) / modDZ) / zoom
+			nu := float64(iter) + 1.0 - math.Log(math.Log(r2)*0.5/math.Ln2)/math.Ln2
+			contour := 0.5 + 0.5*math.Sin(math.Log(dist+1e-7)*4.5)
+			r, g, b = ddPalettePsyche((nu-2.0*u)*0.075+contour*0.03+turing*0.035, 0.12+palShift)
+			filigree := math.Exp(-dist * 18.0)
+			halo := math.Exp(-dist * 4.5)
+			shade := 0.44 + 0.30*contour + 0.46*halo + 0.36*filigree
+			r = math.Min(255, r*shade+filigree*72.0)
+			g = math.Min(255, g*shade+filigree*62.0)
+			b = math.Min(255, b*shade+filigree*88.0)
+		}
+		return hueMat.apply(r, g, b)
+	}
+
+	if chromaOnly {
+		uvH := h / 2
+		ddParallelRows(uvH, func(y0, y1 int) {
+			for y := y0; y < y1; y++ {
+				sy := (float64(y)/float64(uvH) - 0.5) * 2.0
+				row := y * uvW
+				for x := 0; x < uvW; x++ {
+					sx := (float64(x)/float64(uvW) - 0.5) * 2.0 * aspect
+					r, g, b := evalPixel(sx, sy)
+					_, cbv, crv := ddRGBToStudioYUV(r, g, b, 128, 128)
+					U[row+x], V[row+x] = cbv, crv
+				}
+			}
+		})
+		return
+	}
+	ddParallelRows(h, func(y0, y1 int) {
+		for y := y0; y < y1; y++ {
+			sy := (float64(y)/float64(h) - 0.5) * 2.0
+			yOff := y * w
+			uvOff := (y >> 1) * uvW
+			evenY := (y & 1) == 0
+			for x := 0; x < w; x++ {
+				sx := (float64(x)/float64(w) - 0.5) * 2.0 * aspect
+				r, g, b := evalPixel(sx, sy)
+				yv, cbv, crv := ddRGBToStudioYUV(r, g, b, yMin, yMax)
+				Y[yOff+x] = yv
+				if drawChroma && evenY && (x&1) == 0 {
+					U[uvOff+(x>>1)] = cbv
+					V[uvOff+(x>>1)] = crv
+				}
+			}
+		}
+	})
+}

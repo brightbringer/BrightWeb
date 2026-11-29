@@ -2,11 +2,11 @@
   <img src="assets/brightweb.png" alt="BrightWeb Logo" width="128" />
 </p>
 
-<h1 align="center">BrightWeb v0.701</h1>
+<h1 align="center">BrightWeb v0.702</h1>
 
 <p align="center">
-  <strong>Navegador experimental e publicador de sites estáticos em vídeo óptico (protocolo <code>btweb://</code> · BrightNet/3)</strong><br/>
-  Executável único para Windows · Streaming Online Direto por Camadas · Agenda DNS Local · Sandbox White-Hat
+  <strong>Navegador experimental, Web Builder Zero-Trace e publicador de sites em vídeo óptico (protocolo <code>btweb://</code> · BrightNet/3)</strong><br/>
+  Executável único para Windows · Construtor Visual + Cadeias de Playlist Zero-Trace · Chroma Key · Sandbox White-Hat
 </p>
 
 ---
@@ -19,23 +19,19 @@ Todo o ecossistema é desenvolvido sob rigorosos princípios **White-Hat**, com 
 
 ---
 
-## ✨ Novidades da v0.701
+## ✨ Novidades da v0.702
 
-- **📡 Streaming Direto Online + Carregamento Progressivo por Camadas:** o BrightWeb agora "assiste" ao vídeo online em tempo real (sem gravar o vídeo no disco), abrindo a **Camada 0** (`index.html`, CSS e JS críticos) ao vivo enquanto imagens e subpáginas chegam em segundo plano — com fallback automático para `yt-dlp` paralelo (`-N 8`).
-- **🚀 Protocolos BrightNet/3:**
-  - **Zero *Head-of-Line Blocking* (estilo HTTP/3):** arquivos em frames posteriores abrem imediatamente mesmo se um frame anterior falhou e aguarda reparo pelo Cross-Frame RS.
-  - **Promoção automática de *Critical Path* do HTML:** analisa `<link>`, `<script>` e `<img>` do `index.html` e coloca recursos críticos (mesmo em subpastas) nos primeiros frames.
-  - **Dicionário Web Zstd embutido (`WebDictV1`, estilo Brotli):** reduz HTML/CSS/JS/SVG/JSON em 15% a 45%, mantendo 100% de retrocompatibilidade.
-  - **Cache Local por SHA-256 (CAS / ETag):** revisitas e arquivos compartilhados carregam em **0 ms** direto do cache verificado (modo `cas-instant`).
-- **📒 Agenda DNS Local — `Minha Lista` (com pasta dedicada `🏠 Meus Sites`):**
-  - Organize sites em **pastas, subpastas** ou **site dentro de site** (sem precisar criar pasta), reordene com `↑`/`↓` ou arraste e solte (**Drag-and-Drop**).
-  - Resolução DNS local (`btweb://meu-alias` ou `btweb://meu-alias/pagina.html`) com preenchimento automático de senha salva.
-  - Modal **Editar** completo: renomear, deletar, favoritar, **ver e copiar senha(s)**, **ver, copiar e clicar no link do YouTube/origem**.
-  - **Importar e Exportar:** exporte `.json` (escolhendo incluir ou omitir senhas) e importe de `.json`, `.csv` ou links públicos (Google Sheets, Google Docs, GitHub Raw).
-- **📦 Estúdio de Publicação Completo + Barra Inferior em 2º Plano:**
-  - Interface ampla em 2 colunas no padrão do BrightVault com prévia animada GIF, 4 predefinições Web, 5 barras calibradas (incluindo detecção real de imagem estática no fundo), otimização WebP Lossless para PNGs, estúdio de música generativa com prévia de áudio, **Blindagem Cross-Frame RS** e **Duração Mandatória** (Site / Vídeo Base / Áudio) com aviso de capacidade insuficiente.
-  - Ao gerar o vídeo, o modal fecha e o progresso segue na **barra inferior** com **cancelamento real imediato** (encerra o FFmpeg sem travar o programa!) e botão rápido **🏠 Salvar em Meus Sites**.
-- **🔌 Estabilidade em Segundo Plano (SSE `/api/events`):** conexão SSE persistente impede que o processo local feche quando a janela fica minimizada por muito tempo.
+- **🧱 Web Builder Integrado (`Criar Site`):** crie sites diretamente no BrightWeb sem saber programar, com **4 templates prontos**, **5 temas**, **prévia ao vivo Desktop/Mobile**, **11 blocos** (Hero, Título, Texto, Botão, Imagem, Grade de Cards, HTML livre, Divisor e blocos recursivos), salvamento/edição de projeto (`btweb-project.json`) e publicação em 1 clique.
+- **🔗 Cadeias Recursivas Zero-Trace (Frame 0 Óptico):**
+  - **Cadeia de Playlist (`playlist`):** conecte uma playlist do YouTube e gere botões/cards dinamicamente conforme novos vídeos são publicados — **ignorando 100% os títulos públicos do YouTube** e lendo o título, ícone, categoria e versão reais diretamente do **Frame 0 óptico** de cada vídeo (com busca, abas automáticas por categoria e campo de desbloqueio).
+  - **Navegação em Série (`◀ Anterior / Próximo ▶`)** e **Alerta Silencioso de Nova Versão (`autoupdate`)** movidos por Frame 0.
+- **🔑 Senha de Desbloqueio Automático nos Botões/Cards/Playlists (`data-bt-pw`):** opção para abrir sub-sites ou downloads protegidos em 1 clique (inclusive multi-camada com `||`), com **aviso de segurança integrado** para nunca compartilhar arquivos pessoais por meio de botões com senha inclusa (especialmente em sites abertos sem senha).
+- **🕵️ Plausible Deniability Padrão + Central de Downloads Públicos:** links protegidos ou vídeos comuns não elegíveis exibem a mesma tela neutra de desbloqueio (até 5 camadas de senha), e pacotes públicos do **BrightVault** (com ou sem senha, mesmo sem `index.html`) abrem automaticamente com índice de arquivos e botões diretos **`⬇️ Baixar`**.
+- **🟩 Chroma Key Foreground Overlay (`ProfileChromaKey`) + Novas Máscaras:** publique sites com vídeo/PNG/WebP transparente e texto HD em primeiro plano, exclusão inteligente de bordas/semitransparência, **Header Ring Adaptativo Duplo** e prévia GIF ao vivo com visualizador de máscara.
+
+### Destaques acumulados da v0.701
+- **📡 Streaming Direto Online + Carregamento Progressivo por Camadas** e **Protocolos BrightNet/3** (Zero Head-of-Line Blocking, Critical Path, `WebDictV1`, Cache CAS em 0 ms).
+- **📒 Agenda DNS Local (`Minha Lista`)** com pastas/subpastas, Drag-and-Drop, importação/exportação e **Estúdio de Publicação com barra inferior e cancelamento real**.
 
 ---
 

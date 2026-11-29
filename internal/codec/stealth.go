@@ -60,10 +60,13 @@ func init() {
 	}
 }
 
-// IsStealthArtMode reports whether mode is one of the 4 zero-grid stealth optical masks.
+// IsStealthArtMode reports whether mode is one of the zero-grid stealth/styled optical masks.
 func IsStealthArtMode(mode string) bool {
 	switch mode {
-	case "stealth-vhs", "stealth-rain", "stealth-film", "stealth-stars":
+	case "stealth-vhs", "stealth-rain", "stealth-film", "stealth-stars",
+		"stealth-vhs-turbo", "stealth-sepia", "stealth-vignette", "stealth-vignette-turbo", "stealth-crt",
+		"stealth-dither", "stealth-cctv", "stealth-halftone", "stealth-thermal", "stealth-anaglyph", "stealth-glass", "stealth-snow",
+		"stealth-woodcut", "stealth-hatch-manga", "stealth-hatch-pen", "stealth-hatch-color", "stealth-blueprint", "stealth-guilloche":
 		return true
 	default:
 		return false
@@ -112,6 +115,12 @@ func stealthTotalBytes(mode string, dw, dh int) int {
 		return ((dw / stealthFilmCell) * (dh / stealthFilmCell)) / 8
 	case "stealth-stars":
 		return ((dw / stealthStarCellW) * (dh / stealthStarCellH) * 3) / 8
+	case "stealth-vhs-turbo", "stealth-sepia", "stealth-vignette", "stealth-vignette-turbo", "stealth-crt":
+		return stealthV2TotalBytes(mode, dw, dh)
+	case "stealth-dither", "stealth-cctv", "stealth-halftone", "stealth-thermal", "stealth-anaglyph", "stealth-glass", "stealth-snow":
+		return stealthV3TotalBytes(mode, dw, dh)
+	case "stealth-woodcut", "stealth-hatch-manga", "stealth-hatch-pen", "stealth-hatch-color", "stealth-blueprint", "stealth-guilloche":
+		return stealthHatchTotalBytes(mode, dw, dh)
 	default:
 		return 0
 	}
@@ -287,6 +296,10 @@ func extractStealthPayload(full []byte, totalBytes, rawLen int, hideHeader bool)
 
 // encodeStealthMode renders the chosen stealth optical mask directly over dst (which already holds host/art canvas).
 func encodeStealthMode(dst *YUVFrame, mode string, hdr FrameHeader, raw []byte, maskIntensity uint8, hideHeader, isVisualFiller bool) {
+	encodeStealthModeWithStyle(dst, mode, hdr, raw, maskIntensity, hideHeader, isVisualFiller, VisualStyle{})
+}
+
+func encodeStealthModeWithStyle(dst *YUVFrame, mode string, hdr FrameHeader, raw []byte, maskIntensity uint8, hideHeader, isVisualFiller bool, style VisualStyle) {
 	x0, y0, dw, dh, _ := stealthGridBounds(dst.Width, dst.Height, true, hdr.Flags)
 	if isVisualFiller && hideHeader {
 		x0, y0, dw, dh = 0, 0, dst.Width, dst.Height
@@ -294,6 +307,7 @@ func encodeStealthMode(dst *YUVFrame, mode string, hdr FrameHeader, raw []byte, 
 	totalBytes := stealthTotalBytes(mode, dw, dh)
 	stream := buildStealthStream(hdr, raw, totalBytes, hideHeader, isVisualFiller)
 	phase := int(hdr.FrameIndex % 8)
+	hueDeg := style.EffectiveHueDeg(int(hdr.FrameIndex))
 
 	switch mode {
 	case "stealth-vhs":
@@ -304,6 +318,42 @@ func encodeStealthMode(dst *YUVFrame, mode string, hdr FrameHeader, raw []byte, 
 		encodeStealthFilmGrid(dst, x0, y0, dw, dh, phase, hdr.ContainerID, stream, maskIntensity, hideHeader)
 	case "stealth-stars":
 		encodeStealthStarsGrid(dst, x0, y0, dw, dh, int(hdr.FrameIndex), hdr.ContainerID, stream, maskIntensity, hideHeader)
+	case "stealth-vhs-turbo":
+		encodeStealthVHSTurboGrid(dst, x0, y0, dw, dh, int(hdr.FrameIndex), stream)
+	case "stealth-sepia":
+		encodeStealthSepiaGrid(dst, x0, y0, dw, dh, int(hdr.FrameIndex), stream, hueDeg)
+	case "stealth-vignette":
+		encodeStealthVignetteGrid(dst, x0, y0, dw, dh, stream, style.EffectiveVignetteStrength(), false)
+	case "stealth-vignette-turbo":
+		encodeStealthVignetteGrid(dst, x0, y0, dw, dh, stream, style.EffectiveVignetteStrength(), true)
+	case "stealth-crt":
+		encodeStealthCRTGrid(dst, x0, y0, dw, dh, int(hdr.FrameIndex), stream, hueDeg)
+	case "stealth-dither":
+		encodeStealthDitherGrid(dst, x0, y0, dw, dh, stream, hueDeg)
+	case "stealth-cctv":
+		encodeStealthCCTVGrid(dst, x0, y0, dw, dh, int(hdr.FrameIndex), stream, hueDeg)
+	case "stealth-halftone":
+		encodeStealthHalftoneGrid(dst, x0, y0, dw, dh, stream)
+	case "stealth-thermal":
+		encodeStealthThermalGrid(dst, x0, y0, dw, dh, int(hdr.FrameIndex), stream, hueDeg)
+	case "stealth-anaglyph":
+		encodeStealthAnaglyphGrid(dst, x0, y0, dw, dh, int(hdr.FrameIndex), stream)
+	case "stealth-glass":
+		encodeStealthGlassGrid(dst, x0, y0, dw, dh, stream)
+	case "stealth-snow":
+		encodeStealthSnowGrid(dst, x0, y0, dw, dh, int(hdr.FrameIndex), stream)
+	case "stealth-woodcut":
+		encodeStealthWoodcutGrid(dst, x0, y0, dw, dh, stream, hueDeg)
+	case "stealth-hatch-manga":
+		encodeStealthHatchMangaGrid(dst, x0, y0, dw, dh, stream, hueDeg)
+	case "stealth-hatch-pen":
+		encodeStealthHatchPenGrid(dst, x0, y0, dw, dh, stream, hueDeg)
+	case "stealth-hatch-color":
+		encodeStealthHatchColorGrid(dst, x0, y0, dw, dh, stream)
+	case "stealth-blueprint":
+		encodeStealthBlueprintGrid(dst, x0, y0, dw, dh, stream, hueDeg)
+	case "stealth-guilloche":
+		encodeStealthGuillocheGrid(dst, x0, y0, dw, dh, stream, hueDeg)
 	}
 }
 
@@ -366,6 +416,34 @@ func decodeStealthMode(src *YUVFrame, mode string, hdr FrameHeader, layoutV2 boo
 		full, fullConf = decodeStealthFilmGridSoft(src, x0, y0, dw, dh, phase, need)
 	case "stealth-stars":
 		full = decodeStealthStarsGrid(src, x0, y0, dw, dh, need)
+	case "stealth-vhs-turbo":
+		full = decodeStealthVHSTurboGrid(src, x0, y0, dw, dh, need)
+	case "stealth-sepia":
+		full = decodeStealthSepiaGrid(src, x0, y0, dw, dh, need)
+	case "stealth-vignette":
+		full = decodeStealthVignetteGrid(src, x0, y0, dw, dh, need, false)
+	case "stealth-vignette-turbo":
+		full = decodeStealthVignetteGrid(src, x0, y0, dw, dh, need, true)
+	case "stealth-crt", "stealth-anaglyph":
+		full = decodeStealthCRTGrid(src, x0, y0, dw, dh, need)
+	case "stealth-dither", "stealth-woodcut":
+		full = decodeStealthDitherGrid(src, x0, y0, dw, dh, need)
+	case "stealth-cctv":
+		full = decodeStealthCCTVGrid(src, x0, y0, dw, dh, need)
+	case "stealth-halftone":
+		full = decodeStealthHalftoneGrid(src, x0, y0, dw, dh, need)
+	case "stealth-thermal":
+		full = decodeStealthThermalGrid(src, x0, y0, dw, dh, need)
+	case "stealth-glass":
+		full = decodeStealthGlassGrid(src, x0, y0, dw, dh, need)
+	case "stealth-snow":
+		full = decodeStealthSnowGrid(src, x0, y0, dw, dh, need)
+	case "stealth-hatch-manga":
+		full = decodeStealthHatchGrid(src, x0, y0, dw, dh, need, v4HatchFine4, true)
+	case "stealth-hatch-pen", "stealth-hatch-color", "stealth-blueprint":
+		full = decodeStealthHatchGrid(src, x0, y0, dw, dh, need, v4HatchFine4, false)
+	case "stealth-guilloche":
+		full = decodeStealthHatchGrid(src, x0, y0, dw, dh, need, v4HatchWave4, false)
 	default:
 		return make([]byte, rawLen), nil
 	}
@@ -390,6 +468,34 @@ func (f *YUVFrame) readHeaderHiddenStealthHint(pid ProfileID, expectedPhase int)
 		raw96 = decodeStealthRainHeaderSlots(f, w, h, phase)
 	case "stealth-film":
 		raw96 = decodeStealthFilmHeaderSlots(f, w, h, phase)
+	case "stealth-vhs-turbo":
+		raw96 = decodeStealthVHSTurboHeaderSlots(f, w, h)
+	case "stealth-sepia":
+		raw96 = decodeStealthSepiaHeaderSlots(f, w, h)
+	case "stealth-vignette":
+		raw96 = decodeStealthVignetteHeaderSlots(f, w, h, false)
+	case "stealth-vignette-turbo":
+		raw96 = decodeStealthVignetteHeaderSlots(f, w, h, true)
+	case "stealth-crt", "stealth-anaglyph":
+		raw96 = decodeStealthCRTHeaderSlots(f, w, h)
+	case "stealth-dither", "stealth-woodcut":
+		raw96 = decodeStealthDitherHeaderSlots(f, w, h)
+	case "stealth-cctv":
+		raw96 = decodeStealthCCTVHeaderSlots(f, w, h)
+	case "stealth-halftone":
+		raw96 = decodeStealthHalftoneHeaderSlots(f, w, h)
+	case "stealth-thermal":
+		raw96 = decodeStealthThermalHeaderSlots(f, w, h)
+	case "stealth-glass":
+		raw96 = decodeStealthGlassHeaderSlots(f, w, h)
+	case "stealth-snow":
+		raw96 = decodeStealthSnowHeaderSlots(f, w, h)
+	case "stealth-hatch-manga":
+		raw96 = decodeStealthHatchHeaderSlots(f, w, h, v4HatchFine4, true)
+	case "stealth-hatch-pen", "stealth-hatch-color", "stealth-blueprint":
+		raw96 = decodeStealthHatchHeaderSlots(f, w, h, v4HatchFine4, false)
+	case "stealth-guilloche":
+		raw96 = decodeStealthHatchHeaderSlots(f, w, h, v4HatchWave4, false)
 	default:
 		return FrameHeader{}, errNotStealthHeader
 	}
@@ -404,21 +510,70 @@ func (f *YUVFrame) readHeaderHiddenStealthHint(pid ProfileID, expectedPhase int)
 }
 
 // readHeaderHiddenStealth attempts to detect a native full-screen Stealth FrameHeader (zero bars!).
-// Decodes ONLY the 96 strided RS(96,32) header bytes across the full frame (<0.3ms even in 4K!).
+// Decodes ONLY the 96 strided RS(96,32) header bytes across the full frame (<0.8ms even in 4K!).
 func (f *YUVFrame) readHeaderHiddenStealth() (FrameHeader, error) {
-	tryRS := func(raw96 []byte, expectedMode string) (FrameHeader, bool) {
+	tryRS := func(raw96 []byte, expectedModes ...string) (FrameHeader, bool) {
 		hdr, err := decodeStealthHeaderRS(raw96)
 		if err != nil {
 			return FrameHeader{}, false
 		}
 		p, ok := Profiles[hdr.ProfileID]
-		if !ok || p.ArtMode != expectedMode {
+		if !ok {
 			return FrameHeader{}, false
 		}
-		return hdr, true
+		for _, em := range expectedModes {
+			if p.ArtMode == em {
+				return hdr, true
+			}
+		}
+		return FrameHeader{}, false
 	}
 
 	w, h := f.Width, f.Height
+	// High-density V2, V3 & Hatching masks (all phase-independent, ~0.04ms each!)
+	if hdr, ok := tryRS(decodeStealthCRTHeaderSlots(f, w, h), "stealth-crt", "stealth-anaglyph"); ok {
+		return hdr, nil
+	}
+	if hdr, ok := tryRS(decodeStealthDitherHeaderSlots(f, w, h), "stealth-dither", "stealth-woodcut"); ok {
+		return hdr, nil
+	}
+	if hdr, ok := tryRS(decodeStealthHatchHeaderSlots(f, w, h, v4HatchFine4, true), "stealth-hatch-manga"); ok {
+		return hdr, nil
+	}
+	if hdr, ok := tryRS(decodeStealthHatchHeaderSlots(f, w, h, v4HatchFine4, false), "stealth-hatch-pen", "stealth-hatch-color", "stealth-blueprint"); ok {
+		return hdr, nil
+	}
+	if hdr, ok := tryRS(decodeStealthHatchHeaderSlots(f, w, h, v4HatchWave4, false), "stealth-guilloche"); ok {
+		return hdr, nil
+	}
+	if hdr, ok := tryRS(decodeStealthCCTVHeaderSlots(f, w, h), "stealth-cctv"); ok {
+		return hdr, nil
+	}
+	if hdr, ok := tryRS(decodeStealthHalftoneHeaderSlots(f, w, h), "stealth-halftone"); ok {
+		return hdr, nil
+	}
+	if hdr, ok := tryRS(decodeStealthThermalHeaderSlots(f, w, h), "stealth-thermal"); ok {
+		return hdr, nil
+	}
+	if hdr, ok := tryRS(decodeStealthGlassHeaderSlots(f, w, h), "stealth-glass"); ok {
+		return hdr, nil
+	}
+	if hdr, ok := tryRS(decodeStealthSnowHeaderSlots(f, w, h), "stealth-snow"); ok {
+		return hdr, nil
+	}
+	if hdr, ok := tryRS(decodeStealthVHSTurboHeaderSlots(f, w, h), "stealth-vhs-turbo"); ok {
+		return hdr, nil
+	}
+	if hdr, ok := tryRS(decodeStealthSepiaHeaderSlots(f, w, h), "stealth-sepia"); ok {
+		return hdr, nil
+	}
+	if hdr, ok := tryRS(decodeStealthVignetteHeaderSlots(f, w, h, false), "stealth-vignette"); ok {
+		return hdr, nil
+	}
+	if hdr, ok := tryRS(decodeStealthVignetteHeaderSlots(f, w, h, true), "stealth-vignette-turbo"); ok {
+		return hdr, nil
+	}
+	// Classic V1 stealth masks:
 	// 1. VHS Scanlines (phase-independent, ~0.08ms)
 	if hdr, ok := tryRS(decodeStealthVHSHeaderSlots(f, w, h), "stealth-vhs"); ok {
 		return hdr, nil

@@ -866,10 +866,19 @@ func EncodeFrame(dst *YUVFrame, prof Profile, hdr FrameHeader, payload []byte) e
 // EncodeFrameWithHost renders payload (pre-FEC) into YUVFrame, optionally preserving an external host video's
 // luminance channel (mapped to [50..206] to prevent pure black/white RGB gamut clipping) for blind chroma profiles.
 func EncodeFrameWithHost(dst, host *YUVFrame, baseProf Profile, hdr FrameHeader, payload []byte) error {
+	return EncodeFrameWithHostAndStyle(dst, host, baseProf, hdr, payload, VisualStyle{})
+}
+
+// EncodeFrameWithHostAndStyle renders payload (pre-FEC) into YUVFrame with optional VisualStyle
+// customization (Hue rotation, Vignette strength, Fractal focus/zoom/constants, and Motion prompts).
+func EncodeFrameWithHostAndStyle(dst, host *YUVFrame, baseProf Profile, hdr FrameHeader, payload []byte, style VisualStyle) error {
 	maskIntensity := MaskIntensityFromFlags(hdr.Flags)
 	hideHeader := hdr.Flags&FlagHiddenHeader != 0
-	// If art-stego or video-bw receives an external host video, enable blind Manchester differential luma coding
-	if (baseProf.ArtMode == "subtractive-y2" || baseProf.ArtMode == "video-bw") && host != nil && host.Width == dst.Width && host.Height == dst.Height {
+	// Enable blind coding flag when host is present (art-stego / video-bw) OR when user customized
+	// procedural geometry/hue on subtractive profiles so the decoder stays 100% blind & stateless!
+	useBlindCustom := ((baseProf.ArtMode == "art-fullres" || baseProf.ArtMode == "art-fractal3d" || baseProf.ArtMode == "subtractive-y2") && style.HasCustomGeometry()) ||
+		(baseProf.ArtMode == "video-fractal-chroma" && (style.HasCustomGeometry() || style.HasCustomHue()))
+	if ((baseProf.ArtMode == "subtractive-y2" || baseProf.ArtMode == "video-bw") && host != nil && host.Width == dst.Width && host.Height == dst.Height) || useBlindCustom {
 		hdr.Flags |= FlagHostManchester
 	} else {
 		hdr.Flags &^= FlagHostManchester
@@ -923,20 +932,31 @@ func EncodeFrameWithHost(dst, host *YUVFrame, baseProf Profile, hdr FrameHeader,
 
 	if IsStealthArtMode(prof.ArtMode) {
 		isVisualFiller := hdr.Flags&FlagVisualFiller != 0
+		hueDeg := style.EffectiveHueDeg(int(hdr.FrameIndex))
 		if host != nil && host.Width == dst.Width && host.Height == dst.Height {
 			copy(dst.Buf, host.Buf)
 			if hdr.ArtTheme != ArtThemeNone {
-				cb, cr := RenderThemeChromaFields(dst.Width/2, dst.Height/2, int(hdr.FrameIndex), hdr.ContainerID, hdr.ArtTheme, 56, 200)
+				cb, cr := RenderThemeChromaFieldsWithStyle(dst.Width/2, dst.Height/2, int(hdr.FrameIndex), hdr.ContainerID, hdr.ArtTheme, 56, 200, style)
 				dU, dV := dst.UPlane(), dst.VPlane()
 				for i := range dU {
 					dU[i] = byte((int(dU[i])*65 + int(cb[i])*35) / 100)
 					dV[i] = byte((int(dV[i])*65 + int(cr[i])*35) / 100)
 				}
 			}
+			nativeHueMode := prof.ArtMode == "stealth-sepia" || prof.ArtMode == "stealth-dither" || prof.ArtMode == "stealth-cctv" || prof.ArtMode == "stealth-thermal" ||
+				prof.ArtMode == "stealth-woodcut" || prof.ArtMode == "stealth-hatch-manga" || prof.ArtMode == "stealth-hatch-pen" || prof.ArtMode == "stealth-blueprint" || prof.ArtMode == "stealth-guilloche"
+			if style.HasCustomHue() && !nativeHueMode {
+				ApplyYUVHueShift(dst, hueDeg)
+			}
 		} else if hdr.ArtTheme != ArtThemeNone {
-			RenderProceduralArt(dst, int(hdr.FrameIndex), hdr.ContainerID, hdr.ArtTheme, 34.0, 208.0, true)
+			RenderProceduralArtWithStyle(dst, int(hdr.FrameIndex), hdr.ContainerID, hdr.ArtTheme, 34.0, 208.0, true, style)
 		} else {
 			renderStealthFallbackCanvas(dst, int(hdr.FrameIndex))
+			nativeHueMode := prof.ArtMode == "stealth-sepia" || prof.ArtMode == "stealth-dither" || prof.ArtMode == "stealth-cctv" || prof.ArtMode == "stealth-thermal" ||
+				prof.ArtMode == "stealth-woodcut" || prof.ArtMode == "stealth-hatch-manga" || prof.ArtMode == "stealth-hatch-pen" || prof.ArtMode == "stealth-blueprint" || prof.ArtMode == "stealth-guilloche"
+			if style.HasCustomHue() && !nativeHueMode {
+				ApplyYUVHueShift(dst, hueDeg)
+			}
 		}
 		if !hideHeader {
 			_, topYBand, _ := FrameLayoutMarginsForProfile(dst.Width, true, hdr.Flags, false)
@@ -948,7 +968,7 @@ func EncodeFrameWithHost(dst, host *YUVFrame, baseProf Profile, hdr FrameHeader,
 				dst.drawHeaderBitsV2(hdr)
 			}
 		}
-		encodeStealthMode(dst, prof.ArtMode, hdr, raw, maskIntensity, hideHeader, isVisualFiller)
+		encodeStealthModeWithStyle(dst, prof.ArtMode, hdr, raw, maskIntensity, hideHeader, isVisualFiller, style)
 		return nil
 	}
 
@@ -967,7 +987,7 @@ func EncodeFrameWithHost(dst, host *YUVFrame, baseProf Profile, hdr FrameHeader,
 				dY[i] = byte(mapped)
 			}
 		} else {
-			RenderProceduralArt(dst, int(hdr.FrameIndex), hdr.ContainerID, hdr.ArtTheme, 50.0, 206.0, false)
+			RenderProceduralArtWithStyle(dst, int(hdr.FrameIndex), hdr.ContainerID, hdr.ArtTheme, 50.0, 206.0, false, style)
 		}
 		if prof.ArtMode == "video-fractal-chroma" {
 			cLo, cHi := 48, 208
@@ -975,7 +995,7 @@ func EncodeFrameWithHost(dst, host *YUVFrame, baseProf Profile, hdr FrameHeader,
 				cLo, cHi = 56, 200
 			}
 			// Paint vivid dreamy theme watercolor edge-to-edge (ZERO gray borders anywhere!)
-			baseCb, baseCr = RenderThemeChromaFields(dst.Width/2, dst.Height/2, int(hdr.FrameIndex), hdr.ContainerID, hdr.ArtTheme, cLo, cHi)
+			baseCb, baseCr = RenderThemeChromaFieldsWithStyle(dst.Width/2, dst.Height/2, int(hdr.FrameIndex), hdr.ContainerID, hdr.ArtTheme, cLo, cHi, style)
 			copy(dst.UPlane(), baseCb)
 			copy(dst.VPlane(), baseCr)
 		} else if hideHeader {
@@ -1052,9 +1072,12 @@ func EncodeFrameWithHost(dst, host *YUVFrame, baseProf Profile, hdr FrameHeader,
 			if hdr.ArtTheme == ArtThemeNone {
 				copy(dst.UPlane(), host.UPlane())
 				copy(dst.VPlane(), host.VPlane())
+				if style.HasCustomHue() {
+					ApplyYUVHueShift(dst, style.EffectiveHueDeg(int(hdr.FrameIndex)))
+				}
 			} else {
 				// Paint dreamy theme colors over chroma (blended softly with host chroma if host is colored)
-				cb, cr := RenderThemeChromaFields(dst.Width/2, dst.Height/2, int(hdr.FrameIndex), hdr.ContainerID, hdr.ArtTheme, 56, 200)
+				cb, cr := RenderThemeChromaFieldsWithStyle(dst.Width/2, dst.Height/2, int(hdr.FrameIndex), hdr.ContainerID, hdr.ArtTheme, 56, 200, style)
 				hU, hV := host.UPlane(), host.VPlane()
 				dU, dV := dst.UPlane(), dst.VPlane()
 				for i := range dU {
@@ -1086,17 +1109,20 @@ func EncodeFrameWithHost(dst, host *YUVFrame, baseProf Profile, hdr FrameHeader,
 			if prof.YLevels == 4 {
 				yLo, yHi = 48.0, 208.0
 			}
-			RenderProceduralArt(dst, int(hdr.FrameIndex), hdr.ContainerID, hdr.ArtTheme, yLo, yHi, true)
+			RenderProceduralArtWithStyle(dst, int(hdr.FrameIndex), hdr.ContainerID, hdr.ArtTheme, yLo, yHi, true, style)
 		} else if prof.ArtMode == "art-fullres" {
-			RenderProceduralArt(dst, int(hdr.FrameIndex), hdr.ContainerID, hdr.ArtTheme, 56.0, 200.0, true)
+			RenderProceduralArtWithStyle(dst, int(hdr.FrameIndex), hdr.ContainerID, hdr.ArtTheme, 56.0, 200.0, true, style)
 		} else if prof.ArtMode == "art-fractal3d" {
-			RenderProceduralArt(dst, int(hdr.FrameIndex), hdr.ContainerID, hdr.ArtTheme, 68.0, 188.0, true)
+			RenderProceduralArtWithStyle(dst, int(hdr.FrameIndex), hdr.ContainerID, hdr.ArtTheme, 68.0, 188.0, true, style)
 			if host != nil && host.Width == dst.Width && host.Height == dst.Height {
 				hU, hV := host.UPlane(), host.VPlane()
 				dU, dV := dst.UPlane(), dst.VPlane()
 				if hdr.ArtTheme == ArtThemeNone {
 					copy(dU, hU)
 					copy(dV, hV)
+					if style.HasCustomHue() {
+						ApplyYUVHueShift(dst, style.EffectiveHueDeg(int(hdr.FrameIndex)))
+					}
 				} else {
 					for i := range dU {
 						dU[i] = byte((int(dU[i])*55 + int(hU[i])*45) / 100)
@@ -1121,8 +1147,11 @@ func EncodeFrameWithHost(dst, host *YUVFrame, baseProf Profile, hdr FrameHeader,
 				if hdr.ArtTheme == ArtThemeNone {
 					copy(dst.UPlane(), host.UPlane())
 					copy(dst.VPlane(), host.VPlane())
+					if style.HasCustomHue() {
+						ApplyYUVHueShift(dst, style.EffectiveHueDeg(int(hdr.FrameIndex)))
+					}
 				} else {
-					cb, cr := RenderThemeChromaFields(dst.Width/2, dst.Height/2, int(hdr.FrameIndex), hdr.ContainerID, hdr.ArtTheme, 48, 208)
+					cb, cr := RenderThemeChromaFieldsWithStyle(dst.Width/2, dst.Height/2, int(hdr.FrameIndex), hdr.ContainerID, hdr.ArtTheme, 48, 208, style)
 					hU, hV := host.UPlane(), host.VPlane()
 					dU, dV := dst.UPlane(), dst.VPlane()
 					for i := range dU {
@@ -1131,7 +1160,7 @@ func EncodeFrameWithHost(dst, host *YUVFrame, baseProf Profile, hdr FrameHeader,
 					}
 				}
 			} else {
-				RenderProceduralArt(dst, int(hdr.FrameIndex), hdr.ContainerID, hdr.ArtTheme, 72.0, 184.0, true)
+				RenderProceduralArtWithStyle(dst, int(hdr.FrameIndex), hdr.ContainerID, hdr.ArtTheme, 72.0, 184.0, true, style)
 			}
 		} else if IsGeometricArtMode(prof.ArtMode) {
 			if hideHeader {
@@ -1170,8 +1199,11 @@ func EncodeFrameWithHost(dst, host *YUVFrame, baseProf Profile, hdr FrameHeader,
 			if host != nil && host.Width == dst.Width && host.Height == dst.Height && hdr.ArtTheme == ArtThemeNone {
 				copy(dst.UPlane(), host.UPlane())
 				copy(dst.VPlane(), host.VPlane())
+				if style.HasCustomHue() {
+					ApplyYUVHueShift(dst, style.EffectiveHueDeg(int(hdr.FrameIndex)))
+				}
 			} else {
-				cb, cr := RenderThemeChromaFields(dst.Width/2, dst.Height/2, int(hdr.FrameIndex), hdr.ContainerID, hdr.ArtTheme, 48, 208)
+				cb, cr := RenderThemeChromaFieldsWithStyle(dst.Width/2, dst.Height/2, int(hdr.FrameIndex), hdr.ContainerID, hdr.ArtTheme, 48, 208, style)
 				copy(dst.UPlane(), cb)
 				copy(dst.VPlane(), cr)
 				if host != nil && host.Width == dst.Width && host.Height == dst.Height {
@@ -1188,8 +1220,11 @@ func EncodeFrameWithHost(dst, host *YUVFrame, baseProf Profile, hdr FrameHeader,
 			if host != nil && host.Width == dst.Width && host.Height == dst.Height && hdr.ArtTheme == ArtThemeNone {
 				copy(dst.UPlane(), host.UPlane())
 				copy(dst.VPlane(), host.VPlane())
+				if style.HasCustomHue() {
+					ApplyYUVHueShift(dst, style.EffectiveHueDeg(int(hdr.FrameIndex)))
+				}
 			} else {
-				RenderProceduralArt(dst, int(hdr.FrameIndex), hdr.ContainerID, hdr.ArtTheme, 128.0, 128.0, true)
+				RenderProceduralArtWithStyle(dst, int(hdr.FrameIndex), hdr.ContainerID, hdr.ArtTheme, 128.0, 128.0, true, style)
 				if host != nil && host.Width == dst.Width && host.Height == dst.Height {
 					// Blend host video colors & silhouettes into chroma plane (100% blind since art-chroma decodes only Y!)
 					hU, hV := host.UPlane(), host.VPlane()
@@ -1578,6 +1613,18 @@ func EncodeFrameWithHost(dst, host *YUVFrame, baseProf Profile, hdr FrameHeader,
 				}
 			}
 		}
+	} else if (prof.ArtMode == "art-fullres" || prof.ArtMode == "art-fractal3d") && hdr.Flags&FlagHostManchester != 0 {
+		// Blind 2-bit zero-leakage orthogonal dipole over custom-styled fractal geometry (100% blind decode!)
+		for r := 0; r < yRows; r++ {
+			py := topY + r*bs
+			for c := 0; c < yCols; c++ {
+				px := mx + c*bs
+				bits := (nextBit() << 1) | nextBit()
+				amp := v2ArtBlind4[gray2ToLevel[bits]]
+				horiz := ((r + c) & 1) == 0
+				v2ApplyOrthogonalDipole(Y, stride, px, py, bs, bs, 1.0, amp, 16, 235, horiz, nil)
+			}
+		}
 	} else if prof.ArtMode == "art-fullres" {
 		// Full-Res Crisp 2-bit Subtractive: adds {-40,-14,+14,+40} per pixel (or {-28,-10,+10,+28} in Subtle)
 		// WITHOUT flattening 8x8 blocks — preserving razor-sharp DeepDream / Mandelbrot spirals!
@@ -1868,7 +1915,58 @@ func EncodeFrameWithHost(dst, host *YUVFrame, baseProf Profile, hdr FrameHeader,
 		cMarginX := mx / 2
 		cTopY := topY / 2
 
-		if prof.ArtMode == "video-fractal-chroma" {
+		if prof.ArtMode == "video-fractal-chroma" && hdr.Flags&FlagHostManchester != 0 {
+			// Blind zero-DC chroma dipoles over user-customized fractal watercolor / hue shift!
+			for r := 0; r < cRows; r++ {
+				cy := cTopY + r*cbs
+				for c := 0; c < cCols; c++ {
+					cx := cMarginX + c*cbs
+					if prof.ChromaLevels == 4 {
+						const cAmp = 18.0
+						uH, uV, vH, vV := cAmp, cAmp, cAmp, cAmp
+						if nextBit() == 0 {
+							uH = -cAmp
+						}
+						if nextBit() == 0 {
+							uV = -cAmp
+						}
+						if nextBit() == 0 {
+							vH = -cAmp
+						}
+						if nextBit() == 0 {
+							vV = -cAmp
+						}
+						var sU, sV float64
+						for dy := 0; dy < cbs; dy++ {
+							off := (cy + dy) * uvStride
+							for dx := 0; dx < cbs; dx++ {
+								sU += float64(U[off+cx+dx])
+								sV += float64(V[off+cx+dx])
+							}
+						}
+						area := float64(cbs * cbs)
+						if cbs == 8 {
+							v2ApplyWalsh2DChroma(U, uvStride, cx, cy, sU/area, uH, uV)
+							v2ApplyWalsh2DChroma(V, uvStride, cx, cy, sV/area, vH, vV)
+						} else {
+							v2ApplyOrthogonalDipole(U, uvStride, cx, cy, cbs, cbs, 1.0, uH, 16, 240, true, nil)
+							v2ApplyOrthogonalDipole(V, uvStride, cx, cy, cbs, cbs, 1.0, vH, 16, 240, true, nil)
+						}
+					} else {
+						uH := 18.0
+						if nextBit() == 0 {
+							uH = -18.0
+						}
+						vH := 18.0
+						if nextBit() == 0 {
+							vH = -18.0
+						}
+						v2ApplyOrthogonalDipole(U, uvStride, cx, cy, cbs, cbs, 1.0, uH, 16, 240, true, nil)
+						v2ApplyOrthogonalDipole(V, uvStride, cx, cy, cbs, cbs, 1.0, vH, 16, 240, true, nil)
+					}
+				}
+			}
+		} else if prof.ArtMode == "video-fractal-chroma" {
 			if baseCb == nil {
 				cLo, cHi := 48, 208
 				if prof.ChromaLevels == 4 {
@@ -2112,6 +2210,7 @@ const (
 	HeaderKindHiddenManchester uint8 = 3
 	HeaderKindHiddenStealth    uint8 = 4
 	HeaderKindV1               uint8 = 5
+	HeaderKindChromaKey        uint8 = 6
 )
 
 // DecodeHint accelerates multi-frame decoding by trying the video's known header format & stealth phase first.
@@ -2160,6 +2259,10 @@ func DecodeFrameWithHint(src *YUVFrame, hint DecodeHint) (*DecodeFrameResult, er
 
 	// Fast-path: try the known header type first (avoids 20+ failed probes per frame on hidden/stealth videos!)
 	switch hint.HeaderKind {
+	case HeaderKindChromaKey:
+		if ckRes, ckErr := DecodeChromaKeyFrame(src, hint); ckErr == nil {
+			return ckRes, nil
+		}
 	case HeaderKindHiddenStealth:
 		if hS, sErr := src.readHeaderHiddenStealthHint(hint.ProfileID, hint.ExpectedPhase); sErr == nil {
 			hdr, err, cal, hdrKind = hS, nil, defaultCalThresholds(), HeaderKindHiddenStealth
@@ -2199,8 +2302,17 @@ func DecodeFrameWithHint(src *YUVFrame, hint DecodeHint) (*DecodeFrameResult, er
 			hdr, err, cal, hdrKind = hStealth, nil, defaultCalThresholds(), HeaderKindHiddenStealth
 		}
 	}
+	if err != nil && hint.HeaderKind != HeaderKindChromaKey {
+		// Try self-describing Chroma Key Foreground Overlay frame (YCK1 perimeter ring + dynamic silhouette!)
+		if ckRes, ckErr := DecodeChromaKeyFrame(src, hint); ckErr == nil {
+			return ckRes, nil
+		}
+	}
 	if err != nil {
-		// Automatic fallback to legacy V1 (YTC1) layout for 100% backwards compatibility!
+		// Automatic fallback to legacy V1 (YTC1) layout (requires at least 1280x720 to avoid out-of-bounds on low-res non-optical videos!)
+		if src.Width < 1280 || src.Height < 720 {
+			return nil, errors.New("erro lendo cabeçalho do frame: resolução abaixo de 720p")
+		}
 		cal = src.readCalibration()
 		hdr, err = src.readHeader(cal)
 		if err != nil {
@@ -2378,6 +2490,31 @@ func DecodeFrameWithHint(src *YUVFrame, hint DecodeHint) (*DecodeFrameResult, er
 				} else {
 					putBit(0)
 				}
+			}
+		}
+	} else if (prof.ArtMode == "art-fullres" || prof.ArtMode == "art-fractal3d") && hdr.Flags&FlagHostManchester != 0 {
+		// Blind 2-bit orthogonal dipole decode (matches custom VisualStyle geometry!)
+		area := float64(bs * bs)
+		half := bs / 2
+		for r := 0; r < yRows; r++ {
+			py := topY + r*bs
+			for c := 0; c < yCols; c++ {
+				px := mx + c*bs
+				horiz := ((r + c) & 1) == 0
+				var posS, negS float64
+				for dy := 0; dy < bs; dy++ {
+					row := Y[(py+dy)*stride+px:]
+					for dx := 0; dx < bs; dx++ {
+						if (!horiz && dy >= half) || (horiz && dx >= half) {
+							negS += float64(row[dx])
+						} else {
+							posS += float64(row[dx])
+						}
+					}
+				}
+				sym := v2Gray2DecLUT[v2Quantize4((posS-negS)/area, v2ArtBlind4)]
+				putBit((sym >> 1) & 1)
+				putBit(sym & 1)
 			}
 		}
 	} else if prof.ArtMode == "art-fullres" {
@@ -2566,7 +2703,55 @@ func DecodeFrameWithHint(src *YUVFrame, hint DecodeHint) (*DecodeFrameResult, er
 		cMarginX := mx / 2
 		cTopY := topY / 2
 
-		if prof.ArtMode == "video-fractal-chroma" {
+		if prof.ArtMode == "video-fractal-chroma" && hdr.Flags&FlagHostManchester != 0 {
+			halfC := cbs / 2
+			for r := 0; r < cRows; r++ {
+				cy := cTopY + r*cbs
+				for c := 0; c < cCols; c++ {
+					cx := cMarginX + c*cbs
+					var uH, uV, vH, vV float64
+					for dy := 0; dy < cbs; dy++ {
+						sv := 1.0
+						if dy >= halfC {
+							sv = -1.0
+						}
+						off := (cy + dy) * uvStride
+						for dx := 0; dx < cbs; dx++ {
+							sh := 1.0
+							if dx >= halfC {
+								sh = -1.0
+							}
+							fu := float64(U[off+cx+dx])
+							fv := float64(V[off+cx+dx])
+							uH += fu * sh
+							uV += fu * sv
+							vH += fv * sh
+							vV += fv * sv
+						}
+					}
+					if prof.ChromaLevels == 4 {
+						for _, val := range []float64{uH, uV, vH, vV} {
+							if val >= 0 {
+								putBit(1)
+							} else {
+								putBit(0)
+							}
+						}
+					} else {
+						if uH >= 0 {
+							putBit(1)
+						} else {
+							putBit(0)
+						}
+						if vH >= 0 {
+							putBit(1)
+						} else {
+							putBit(0)
+						}
+					}
+				}
+			}
+		} else if prof.ArtMode == "video-fractal-chroma" {
 			// Blind decode: regenerate ONLY the deterministic theme chroma field (host video NOT needed!)
 			cLo, cHi := 48, 208
 			if prof.ChromaLevels == 4 {

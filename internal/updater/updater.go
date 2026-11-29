@@ -21,7 +21,7 @@ import (
 	"ytcloud/internal/sysutil"
 )
 
-const AppVersion = "0.701"
+const AppVersion = "0.702"
 
 type Status struct {
 	AppName         string `json:"app_name"`

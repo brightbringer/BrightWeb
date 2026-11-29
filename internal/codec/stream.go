@@ -163,6 +163,7 @@ func readFullChunked(r io.Reader, buf []byte) error {
 type VideoEncodeOptions struct {
 	Ctx            context.Context // Optional cancellation context (kills FFmpeg cleanly & removes partial file!)
 	FFmpegPath     string
+	FFprobePath    string
 	OutputPath     string
 	ResolutionCode string // "2k", "4k", "1080p", "720p"
 	ProfileCode    string // "y8-gray", "y6-gray", "y4-gray", "art-stego", "video-fractal", "video-chroma", etc.
@@ -176,9 +177,11 @@ type VideoEncodeOptions struct {
 	MaskIntensity  uint8  // 0=Balanced(1x), 1=Subtle(0.25x), 2=Strong(2x), 3=Max(4x)
 	HideHeaderBar  bool   // Embed header seamlessly inside art/chroma (zero B&W top bar!)
 	HostVideoPath  string // Optional local host video file for blind chroma/fractal carrier profiles (auto-looped)
+	ChromaKeyPath  string // Optional local chroma-key foreground video/image (composited IN FRONT of optical data!)
 	AudioMode      string       // ""/"auto", "none", "ambient", "host", "file"
 	AudioPath      string       // Optional local audio file when AudioMode == "file"
 	MusicOpts      MusicOptions // Optional generative music studio settings (style, mood, instruments)
+	VisualStyle    VisualStyle  // Optional visual studio settings (hue, vignette strength, fractal params/focus, motion prompt)
 	TargetFrames   int          // Optional mandatory minimum frame count (e.g. from host video or audio duration)
 	PaddingMode    string       // ""/"auto" (auto-soften bits + continuous texture), "spread" (spread data across whole video with stride), "start" (data at start, clean tail)
 	CrossFECMode   string       // ""/"auto" (auto K=6,M=2 on Stealth/Art >=24 frames), "high" (K=8,M=2), "max" (K=6,M=2), "off"
@@ -287,6 +290,23 @@ func EncodeStreamToVideo(opts VideoEncodeOptions, encryptedManifest []byte, encr
 		return nil, err
 	}
 
+	// Optional Chroma Key / Logo PNG Alpha / Text Foreground Overlay mode!
+	ckPath := strings.Trim(strings.TrimSpace(opts.ChromaKeyPath), `"`)
+	if ckPath == "" {
+		ckPath = strings.Trim(strings.TrimSpace(opts.VisualStyle.ChromaKey.Source), `"`)
+	}
+	hasValidCKMedia := false
+	if ckPath != "" {
+		if st, sErr := os.Stat(ckPath); sErr == nil && !st.IsDir() {
+			hasValidCKMedia = true
+		} else {
+			ckPath = ""
+		}
+	}
+	if hasValidCKMedia || opts.VisualStyle.ChromaKey.HasText() {
+		return encodeStreamWithChromaKey(opts, res, prof, vCodec, crf, fps, ffmpeg, ckPath, encryptedManifest, encryptedPayload)
+	}
+
 	padMode := strings.ToLower(strings.TrimSpace(opts.PaddingMode))
 	if padMode == "" {
 		padMode = "auto"
@@ -302,6 +322,10 @@ func EncodeStreamToVideo(opts VideoEncodeOptions, encryptedManifest []byte, encr
 				baseFlags |= FlagHostManchester
 			}
 		}
+	}
+	if ((prof.ArtMode == "art-fullres" || prof.ArtMode == "art-fractal3d" || prof.ArtMode == "subtractive-y2") && opts.VisualStyle.HasCustomGeometry()) ||
+		(prof.ArtMode == "video-fractal-chroma" && (opts.VisualStyle.HasCustomGeometry() || opts.VisualStyle.HasCustomHue())) {
+		baseFlags |= FlagHostManchester
 	}
 	if opts.HideHeaderBar && !CanHideHeaderArtMode(prof.ArtMode, hasValidHost) {
 		baseFlags &^= FlagHiddenHeader
@@ -718,17 +742,19 @@ func EncodeStreamToVideo(opts VideoEncodeOptions, encryptedManifest []byte, encr
 					if job.hostBuf != nil {
 						copy(job.outBuf.Buf, job.hostBuf.Buf)
 						if prof.ArtMode == "video-fractal-chroma" && opts.ArtTheme != ArtThemeNone {
-							cb, cr := RenderThemeChromaFields(res.Width/2, res.Height/2, int(job.hdr.FrameIndex), opts.ContainerID, opts.ArtTheme, 48, 208)
+							cb, cr := RenderThemeChromaFieldsWithStyle(res.Width/2, res.Height/2, int(job.hdr.FrameIndex), opts.ContainerID, opts.ArtTheme, 48, 208, opts.VisualStyle)
 							copy(job.outBuf.UPlane(), cb)
 							copy(job.outBuf.VPlane(), cr)
+						} else if opts.VisualStyle.HasCustomHue() {
+							ApplyYUVHueShift(job.outBuf, opts.VisualStyle.EffectiveHueDeg(int(job.hdr.FrameIndex)))
 						}
 					} else if prof.ArtMode != "" {
-						RenderProceduralArt(job.outBuf, int(job.hdr.FrameIndex), opts.ContainerID, opts.ArtTheme, 44.0, 212.0, true)
+						RenderProceduralArtWithStyle(job.outBuf, int(job.hdr.FrameIndex), opts.ContainerID, opts.ArtTheme, 44.0, 212.0, true, opts.VisualStyle)
 					} else {
 						job.outBuf.ClearNeutral()
 					}
 				} else {
-					err = EncodeFrameWithHost(job.outBuf, job.hostBuf, prof, job.hdr, job.chunk)
+					err = EncodeFrameWithHostAndStyle(job.outBuf, job.hostBuf, prof, job.hdr, job.chunk, opts.VisualStyle)
 				}
 				if job.ownedHost && freeHost != nil && job.hostBuf != nil {
 					freeHost <- job.hostBuf
@@ -1130,12 +1156,15 @@ func encodeStreamPartitioned4x(
 				if d.cleanVisual {
 					if staticHostBuf != nil {
 						copy(fr.Buf, staticHostBuf.Buf)
+						if opts.VisualStyle.HasCustomHue() {
+							ApplyYUVHueShift(fr, opts.VisualStyle.EffectiveHueDeg(int(d.hdr.FrameIndex)))
+						}
 					} else if prof.ArtMode != "" {
-						RenderProceduralArt(fr, int(d.hdr.FrameIndex), opts.ContainerID, opts.ArtTheme, 44.0, 212.0, true)
+						RenderProceduralArtWithStyle(fr, int(d.hdr.FrameIndex), opts.ContainerID, opts.ArtTheme, 44.0, 212.0, true, opts.VisualStyle)
 					} else {
 						fr.ClearNeutral()
 					}
-				} else if err := EncodeFrameWithHost(fr, staticHostBuf, prof, d.hdr, d.chunk); err != nil {
+				} else if err := EncodeFrameWithHostAndStyle(fr, staticHostBuf, prof, d.hdr, d.chunk, opts.VisualStyle); err != nil {
 					_ = stdin.Close()
 					_ = cmd.Wait()
 					errCh <- err
@@ -1500,12 +1529,17 @@ func DecodeVideoStreamProgressive(ffmpegPath, ffprobePath, input string, knownW,
 	}
 
 	recordResult := func(res *DecodeFrameResult) (stopNow bool) {
-		if totalFrames == 0 {
-			totalFrames = res.Header.TotalFrames
+		if profileCode == "" {
 			containerID = res.Header.ContainerID
 			if p, ok := Profiles[res.Header.ProfileID]; ok {
 				profileCode = p.Code
 			}
+		}
+		if res.Header.TotalFrames > 0 {
+			totalFrames = res.Header.TotalFrames
+		}
+		if res.Header.Flags&FlagLastFrame != 0 {
+			totalFrames = res.Header.FrameIndex + 1
 		}
 		idx := res.Header.FrameIndex
 		if res.Header.Flags&FlagManifest != 0 {
@@ -1577,7 +1611,7 @@ func DecodeVideoStreamProgressive(ffmpegPath, ffprobePath, input string, knownW,
 		curRawIdx := rawFrameNum
 		rawFrameNum++
 		curHint := baseHint
-		if curHint.HeaderKind != HeaderKindUnknown {
+		if curHint.HeaderKind != HeaderKindUnknown && curHint.HeaderKind != HeaderKindChromaKey {
 			curHint.ExpectedPhase = ((int(curRawIdx) + phaseOffset) % 8 + 8) % 8
 		}
 		res, decErr := DecodeFrameWithHint(frame, curHint)
@@ -1602,19 +1636,22 @@ func DecodeVideoStreamProgressive(ffmpegPath, ffprobePath, input string, knownW,
 				HeaderKind: res.HeaderKind,
 				ProfileID:  res.Header.ProfileID,
 			}
+			if res.HeaderKind == HeaderKindChromaKey {
+				baseHint.ExpectedPhase = int(res.Header.ArtTheme)
+			}
 			phaseOffset = int(res.Header.FrameIndex) - int(curRawIdx)
 		}
 		if recordResult(res) {
 			break
 		}
-		if totalFrames > 2 && manifestCount > 0 {
+		if (totalFrames > 2 || baseHint.HeaderKind == HeaderKindChromaKey) && manifestCount > 0 {
 			readyForParallel = true
 			break
 		}
 	}
 
 	// Phase 2: multi-core parallel frame decoding while keeping sequential FFmpeg pipe for progressive order!
-	if readyForParallel && !manifestAborted && totalFrames > uint32(len(manifestSeen)+len(seen)) {
+	if readyForParallel && !manifestAborted && (totalFrames == 0 || totalFrames > uint32(len(manifestSeen)+len(seen))) {
 		numWorkers := cfgWorkers
 		if numWorkers <= 0 {
 			numWorkers = runtime.GOMAXPROCS(0)
@@ -1713,7 +1750,9 @@ func DecodeVideoStreamProgressive(ffmpegPath, ffprobePath, input string, knownW,
 				defer wg.Done()
 				for item := range workCh {
 					hHint := wBaseHint
-					hHint.ExpectedPhase = ((int(item.rawIdx) + wPhaseOffset) % 8 + 8) % 8
+					if hHint.HeaderKind != HeaderKindChromaKey {
+						hHint.ExpectedPhase = ((int(item.rawIdx) + wPhaseOffset) % 8 + 8) % 8
+					}
 					res, err := DecodeFrameWithHint(item.frame, hHint)
 					freeBufs <- item.frame
 					if err != nil {
@@ -1979,12 +2018,17 @@ func decodeVideoAtSize(ffmpegPath, videoPath string, w, h int, videoDurSec float
 	}
 
 	recordResult := func(res *DecodeFrameResult) (stopNow bool) {
-		if totalFrames == 0 {
-			totalFrames = res.Header.TotalFrames
+		if profileCode == "" {
 			containerID = res.Header.ContainerID
 			if p, ok := Profiles[res.Header.ProfileID]; ok {
 				profileCode = p.Code
 			}
+		}
+		if res.Header.TotalFrames > 0 {
+			totalFrames = res.Header.TotalFrames
+		}
+		if res.Header.Flags&FlagLastFrame != 0 {
+			totalFrames = res.Header.FrameIndex + 1
 		}
 		idx := res.Header.FrameIndex
 		if res.Header.Flags&FlagManifest != 0 {
@@ -2050,7 +2094,7 @@ func decodeVideoAtSize(ffmpegPath, videoPath string, w, h int, videoDurSec float
 		rawFrameNum++
 
 		curHint := baseHint
-		if curHint.HeaderKind != HeaderKindUnknown {
+		if curHint.HeaderKind != HeaderKindUnknown && curHint.HeaderKind != HeaderKindChromaKey {
 			curHint.ExpectedPhase = ((int(curRawIdx) + phaseOffset) % 8 + 8) % 8
 		}
 		res, decErr := DecodeFrameWithHint(frame, curHint)
@@ -2077,6 +2121,9 @@ func decodeVideoAtSize(ffmpegPath, videoPath string, w, h int, videoDurSec float
 				HeaderKind: res.HeaderKind,
 				ProfileID:  res.Header.ProfileID,
 			}
+			if res.HeaderKind == HeaderKindChromaKey {
+				baseHint.ExpectedPhase = int(res.Header.ArtTheme)
+			}
 			phaseOffset = int(res.Header.FrameIndex) - int(curRawIdx)
 		}
 
@@ -2085,7 +2132,7 @@ func decodeVideoAtSize(ffmpegPath, videoPath string, w, h int, videoDurSec float
 		}
 
 		// Launch multi-core parallel worker pool as soon as we know the header format AND manifestCount!
-		if !manifestOnly && totalFrames > 2 && manifestCount > 0 {
+		if !manifestOnly && (totalFrames > 2 || baseHint.HeaderKind == HeaderKindChromaKey) && manifestCount > 0 {
 			readyForParallel = true
 			break
 		}
@@ -2130,7 +2177,7 @@ func decodeVideoAtSize(ffmpegPath, videoPath string, w, h int, videoDurSec float
 	}
 
 	// Phase 2B: Multi-core bounded parallel frame decoding (single FFmpeg pipe for short/spread videos)
-	if readyForParallel && totalFrames > uint32(len(manifestSeen)+len(seen)) {
+	if readyForParallel && (totalFrames == 0 || totalFrames > uint32(len(manifestSeen)+len(seen))) {
 		numWorkers := cfgWorkers
 		if numWorkers <= 0 {
 			numWorkers = runtime.GOMAXPROCS(0)
@@ -2237,7 +2284,9 @@ func decodeVideoAtSize(ffmpegPath, videoPath string, w, h int, videoDurSec float
 				defer wg.Done()
 				for item := range workCh {
 					h := wBaseHint
-					h.ExpectedPhase = ((int(item.rawIdx) + wPhaseOffset) % 8 + 8) % 8
+					if h.HeaderKind != HeaderKindChromaKey {
+						h.ExpectedPhase = ((int(item.rawIdx) + wPhaseOffset) % 8 + 8) % 8
+					}
 					res, err := DecodeFrameWithHint(item.frame, h)
 					freeBufs <- item.frame // guaranteed non-blocking (cap == total buffers)
 					if err != nil {

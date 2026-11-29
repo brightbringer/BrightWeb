@@ -115,7 +115,7 @@ function startHeartbeat() {
 function renderUpdatePill(u) {
   const btn = $('bv-update-btn');
   if (!btn) return;
-  const cur = (u && u.current_version) || state.status?.version || '0.701';
+  const cur = (u && u.current_version) || state.status?.version || '0.702';
   state.updateStatus = u || { current_version: cur };
   if (u && u.update_available && u.latest_version) {
     btn.classList.add('outdated');
@@ -141,7 +141,7 @@ async function refreshStatus() {
   try {
     state.status = await api('/api/status');
     const t = state.status.tools;
-    $('auth-tools-status').textContent = `BrightVault v${state.status.version || '0.701'} · FFmpeg: ${t.has_ffmpeg ? 'OK' : 'Ausente'} · yt-dlp: ${t.has_yt_dlp ? 'OK' : 'Ausente'} · JS: ${t.has_js_runtime ? 'OK' : 'Ausente'}`;
+    $('auth-tools-status').textContent = `BrightVault v${state.status.version || '0.702'} · FFmpeg: ${t.has_ffmpeg ? 'OK' : 'Ausente'} · yt-dlp: ${t.has_yt_dlp ? 'OK' : 'Ausente'} · JS: ${t.has_js_runtime ? 'OK' : 'Ausente'}`;
     renderUpdatePill(state.status.update);
     if (!state.updatePollScheduled) {
       state.updatePollScheduled = true;
@@ -342,7 +342,7 @@ function computeComboMetrics(res, prof, fps, vcodec = 'auto', maskIntensity = 'b
   // Seamless Hidden Header trade-off (applies to art-stego, video-fractal, video-chroma, geometric & stealth masks):
   // Removing the top B&W bar boosts visual Aesthetics (+1.5), slightly reduces header margin (-0.4 safety) and usable area (~3-5% in 720p/1080p).
   const geoArtProfs = new Set(['art-fullres', 'art-crystal', 'art-fractal3d', 'art-angles', 'art-fractal-angles', 'art-bauhaus', 'art-constel', 'art-truchet']);
-  const stealthProfs = new Set(['stealth-vhs', 'stealth-rain', 'stealth-film', 'stealth-stars']);
+  const stealthProfs = new Set(['stealth-vhs', 'stealth-rain', 'stealth-film', 'stealth-stars', 'stealth-vhs-turbo', 'stealth-sepia', 'stealth-vignette', 'stealth-vignette-turbo', 'stealth-crt', 'stealth-dither', 'stealth-cctv', 'stealth-halftone', 'stealth-thermal', 'stealth-anaglyph', 'stealth-glass', 'stealth-snow', 'stealth-woodcut', 'stealth-hatch-manga', 'stealth-hatch-pen', 'stealth-hatch-color', 'stealth-blueprint', 'stealth-guilloche']);
   const canHideHdr = (prof === 'art-stego' || prof === 'video-fractal' || prof === 'video-chroma' || prof === 'video-bw' || geoArtProfs.has(prof) || stealthProfs.has(prof));
   const effHideHdr = canHideHdr && !!hideHeader;
   const hdrSafeDelta = canHideHdr ? (effHideHdr ? -0.4 : 0.3) : 0;
@@ -403,21 +403,39 @@ function computeComboMetrics(res, prof, fps, vcodec = 'auto', maskIntensity = 'b
     const miEstFactor = (mi === 'max' ? 0.36 : mi === 'strong' ? 0.58 : mi === 'subtle' ? 3.1 : 1.0) * hdrAreaFactor;
 
     if (stealthProfs.has(prof)) {
-      // Stealth optical masks: prioritize 10/10 human invisibility (zero grid) with lower payload density
+      // Stealth & High-Density Styled optical masks (zero grid, 100% blind decode)
       const stSpec = {
-        'stealth-vhs':   { upH: 75,  dl: 65,  safe: 9.8, art: 9.8 },
-        'stealth-stars': { upH: 78,  dl: 64,  safe: 9.9, art: 10.0 },
-        'stealth-rain':  { upH: 92,  dl: 78,  safe: 9.5, art: 10.0 },
-        'stealth-film':  { upH: 85,  dl: 70,  safe: 7.4, art: 10.0 },
+        'stealth-vhs':            { upH: 75,  dl: 65,  safe: 9.8,  art: 9.8,  szBase: 2.0 },
+        'stealth-stars':          { upH: 78,  dl: 64,  safe: 9.9,  art: 10.0, szBase: 2.0 },
+        'stealth-rain':           { upH: 92,  dl: 78,  safe: 9.5,  art: 10.0, szBase: 2.0 },
+        'stealth-film':           { upH: 85,  dl: 70,  safe: 7.4,  art: 10.0, szBase: 2.0 },
+        'stealth-vignette':       { upH: 15,  dl: 13,  safe: 9.9,  art: 9.6,  szBase: 6.8 },
+        'stealth-vignette-turbo': { upH: 14,  dl: 12,  safe: 9.8,  art: 9.1,  szBase: 7.4 },
+        'stealth-sepia':          { upH: 18,  dl: 16,  safe: 9.9,  art: 9.4,  szBase: 6.4 },
+        'stealth-vhs-turbo':      { upH: 25,  dl: 24,  safe: 9.8,  art: 9.3,  szBase: 5.5 },
+        'stealth-crt':            { upH: 22,  dl: 22,  safe: 9.8,  art: 9.0,  szBase: 6.0 },
+        'stealth-dither':         { upH: 13,  dl: 10,  safe: 9.9,  art: 9.2,  szBase: 8.2 },
+        'stealth-cctv':           { upH: 18,  dl: 15,  safe: 9.9,  art: 9.1,  szBase: 7.0 },
+        'stealth-halftone':       { upH: 15,  dl: 13,  safe: 9.9,  art: 9.7,  szBase: 7.2 },
+        'stealth-thermal':        { upH: 18,  dl: 16,  safe: 9.9,  art: 9.3,  szBase: 6.6 },
+        'stealth-anaglyph':       { upH: 22,  dl: 21,  safe: 9.8,  art: 9.3,  szBase: 5.8 },
+        'stealth-glass':          { upH: 24,  dl: 20,  safe: 9.8,  art: 9.5,  szBase: 5.6 },
+        'stealth-snow':           { upH: 30,  dl: 24,  safe: 9.3,  art: 9.8,  szBase: 4.5 },
+        'stealth-woodcut':        { upH: 12,  dl: 9,   safe: 9.9,  art: 9.4,  szBase: 8.5 },
+        'stealth-hatch-manga':    { upH: 22,  dl: 16,  safe: 9.9,  art: 9.5,  szBase: 6.8 },
+        'stealth-hatch-color':    { upH: 26,  dl: 21,  safe: 9.9,  art: 9.7,  szBase: 5.8 },
+        'stealth-hatch-pen':      { upH: 22,  dl: 17,  safe: 9.9,  art: 9.6,  szBase: 6.4 },
+        'stealth-blueprint':      { upH: 28,  dl: 24,  safe: 9.8,  art: 9.5,  szBase: 5.4 },
+        'stealth-guilloche':      { upH: 20,  dl: 16,  safe: 9.9,  art: 9.6,  szBase: 6.6 },
       }[prof];
       const stAmpSafe = mi === 'max' ? 0.8 : mi === 'strong' ? 0.4 : mi === 'subtle' ? -0.6 : 0;
       const stAmpArt  = mi === 'max' ? -1.2 : mi === 'strong' ? -0.5 : mi === 'subtle' ? 0.4 : 0;
       const resFactor = res === '4k' ? 0.85 : res === '2k' ? 0.92 : res === '1080p' ? 0.96 : 1.15;
       estUp = +(stSpec.upH * resFactor * fpsScale(15, 0.12)).toFixed(1);
       estDl = +(stSpec.dl * resFactor * fpsScale(15, 0.16)).toFixed(1);
-      size = clampInt(2.0 + (res === '4k' ? 1 : 0) + (fps >= 30 ? 1 : 0));
-      up = clampInt(2.5 + (fps >= 24 ? 1 : 0));
-      dl = clampInt(3.0 + (fps >= 24 ? 1 : 0));
+      size = clampInt((stSpec.szBase || 2.0) + (res === '4k' ? 0.8 : 0) + (fps >= 30 ? 0.8 : 0));
+      up = clampInt((stSpec.szBase || 2.5) + 0.5 + (fps >= 24 ? 0.8 : 0));
+      dl = clampInt((stSpec.szBase || 3.0) + 0.5 + (fps >= 24 ? 0.8 : 0));
       safe = clamp10(stSpec.safe - fpsSafePen * 0.5 - resSafePen * 0.4 + stAmpSafe + (effHideHdr ? 0 : 0.2));
       art = clamp10(stSpec.art + stAmpArt + (effHideHdr ? 0 : -1.8));
     } else if (geoArtProfs.has(prof)) {
@@ -520,8 +538,10 @@ function computeComboMetrics(res, prof, fps, vcodec = 'auto', maskIntensity = 'b
       staticImgWarn = '🖼️ <b>Imagem estática + Cinema 35mm:</b> o YouTube derruba o bitrate em fundos parados e apaga o grão fino 16×16! Use <b>Estrelas (stealth-stars)</b>, <b>VHS (stealth-vhs)</b> ou um <b>vídeo com movimento</b>.';
     } else if (prof === 'stealth-rain') {
       safe = clamp10(safe - 1.0);
-    } else if (prof === 'stealth-stars' || prof === 'stealth-vhs') {
-      safe = clamp10(safe - 0.3);
+    } else if (prof === 'stealth-snow') {
+      safe = clamp10(safe - 0.5);
+    } else if (prof.startsWith('stealth-')) {
+      safe = clamp10(safe - 0.15);
     } else if (prof === 'art-stego') {
       safe = clamp10(safe - 0.8);
     } else if (prof.startsWith('art-') || prof.startsWith('video-')) {
@@ -2212,8 +2232,138 @@ function bindEvents() {
   state.selectedPayloadBytes = 0;
   state.mediaDurCache = {};
   state.lastPreviewURL = '';
+  state.visualStyle = {
+    hue_deg: 0,
+    vignette_strength: 0.70,
+    fractal_scale: 1.0,
+    fractal_param_a: 0,
+    fractal_param_b: 0,
+    focus_x: 0,
+    focus_y: 0,
+    motion_prompt: ''
+  };
   let mediaProbeTimer = null;
   let pathStatsTimer = null;
+  let vsPreviewDebounce = null;
+
+  const defaultCK = () => ({
+    source: '', color_hex: 'auto', tolerance: 30, softness: 32, despill: 0.95, scale: 1.0, offset_x: 0, offset_y: 0, auto_crop: 0,
+    edge_margin: 8, alpha_cutoff: 0.01, show_mask: false,
+    text: '', text_color: '#FFFFFF', text_outline: '#000000', text_size: 1.0, text_x: 0, text_y: 0, text_opacity: 1.0
+  });
+  const getCK = () => {
+    if (!state.visualStyle) state.visualStyle = {};
+    if (!state.visualStyle.chroma_key) state.visualStyle.chroma_key = defaultCK();
+    return state.visualStyle.chroma_key;
+  };
+  const isCKActive = (ck) => !!(ck && ((ck.source && ck.source.trim()) || (ck.text && ck.text.trim())));
+  const isVignetteProf = (p) => p === 'stealth-vignette' || p === 'stealth-vignette-turbo';
+  const getVisualStyleQuery = () => {
+    const vs = state.visualStyle || {};
+    const q = [];
+    if (vs.hue_deg) q.push(`hue=${encodeURIComponent(vs.hue_deg)}`);
+    if (typeof vs.vignette_strength === 'number') q.push(`vignette=${encodeURIComponent(Math.round(vs.vignette_strength * 100) === 0 ? 0 : vs.vignette_strength.toFixed(2))}`);
+    if (vs.fractal_scale && Math.abs(vs.fractal_scale - 1.0) > 0.001) q.push(`scale=${encodeURIComponent(vs.fractal_scale.toFixed(2))}`);
+    if (vs.fractal_param_a) q.push(`param_a=${encodeURIComponent(vs.fractal_param_a.toFixed(2))}`);
+    if (vs.fractal_param_b) q.push(`param_b=${encodeURIComponent(vs.fractal_param_b.toFixed(2))}`);
+    if (vs.focus_x) q.push(`focus_x=${encodeURIComponent(vs.focus_x.toFixed(2))}`);
+    if (vs.focus_y) q.push(`focus_y=${encodeURIComponent(vs.focus_y.toFixed(2))}`);
+    if (vs.motion_prompt && vs.motion_prompt.trim()) q.push(`motion_prompt=${encodeURIComponent(vs.motion_prompt.trim())}`);
+    const ck = vs.chroma_key;
+    if (isCKActive(ck)) {
+      if (ck.source && ck.source.trim()) {
+        q.push(`ck_source=${encodeURIComponent(ck.source.trim())}`);
+        if (ck.color_hex) q.push(`ck_color=${encodeURIComponent(ck.color_hex)}`);
+        if (ck.tolerance) q.push(`ck_tol=${encodeURIComponent(ck.tolerance)}`);
+        if (ck.softness) q.push(`ck_soft=${encodeURIComponent(ck.softness)}`);
+        q.push(`ck_despill=${encodeURIComponent(Math.round((ck.despill ?? 0.95) * 100) === 0 ? 0 : (ck.despill ?? 0.95).toFixed(2))}`);
+        if (ck.scale && Math.abs(ck.scale - 1.0) > 0.001) q.push(`ck_scale=${encodeURIComponent(ck.scale.toFixed(2))}`);
+        if (ck.offset_x) q.push(`ck_ox=${encodeURIComponent(ck.offset_x.toFixed(2))}`);
+        if (ck.offset_y) q.push(`ck_oy=${encodeURIComponent(ck.offset_y.toFixed(2))}`);
+        if (ck.auto_crop === -1) q.push('ck_autocrop=0');
+        else if (ck.auto_crop === 1) q.push('ck_autocrop=1');
+      }
+      if (ck.edge_margin) q.push(`ck_margin=${encodeURIComponent(ck.edge_margin)}`);
+      if (ck.alpha_cutoff) q.push(`ck_alpha=${encodeURIComponent(ck.alpha_cutoff.toFixed(3))}`);
+      if (ck.show_mask) q.push('ck_show_mask=1');
+      if (ck.text && ck.text.trim()) {
+        q.push(`ck_text=${encodeURIComponent(ck.text)}`);
+        if (ck.text_color) q.push(`ck_text_color=${encodeURIComponent(ck.text_color)}`);
+        if (ck.text_outline) q.push(`ck_text_outline=${encodeURIComponent(ck.text_outline)}`);
+        if (ck.text_size && Math.abs(ck.text_size - 1.0) > 0.001) q.push(`ck_text_size=${encodeURIComponent(ck.text_size.toFixed(2))}`);
+        if (ck.text_x) q.push(`ck_text_x=${encodeURIComponent(ck.text_x.toFixed(2))}`);
+        if (ck.text_y) q.push(`ck_text_y=${encodeURIComponent(ck.text_y.toFixed(2))}`);
+        if (ck.text_opacity && ck.text_opacity < 0.999) q.push(`ck_text_op=${encodeURIComponent(ck.text_opacity.toFixed(2))}`);
+      }
+    }
+    const hp = $('up-host-video')?.value.trim() || '';
+    if (hp && /\.(jpe?g|png)$/i.test(hp) && !/^https?:\/\//i.test(hp)) {
+      q.push(`host_path=${encodeURIComponent(hp)}`);
+    }
+    return q.length ? '&' + q.join('&') : '';
+  };
+  const getVisualStylePayload = () => {
+    const vs = state.visualStyle || {};
+    const ck = vs.chroma_key || defaultCK();
+    const ckSrc = (ck.source || '').trim();
+    const ckTxt = (ck.text || '').trim();
+    return {
+      hue_deg: Number(vs.hue_deg) || 0,
+      vignette_strength: vs.vignette_strength <= 0 ? -1 : Number(vs.vignette_strength) || 0.70,
+      fractal_scale: Number(vs.fractal_scale) || 1.0,
+      fractal_param_a: Number(vs.fractal_param_a) || 0,
+      fractal_param_b: Number(vs.fractal_param_b) || 0,
+      focus_x: Number(vs.focus_x) || 0,
+      focus_y: Number(vs.focus_y) || 0,
+      motion_prompt: (vs.motion_prompt || '').trim(),
+      chroma_key: (ckSrc || ckTxt) ? {
+        source: ckSrc,
+        color_hex: ck.color_hex || 'auto',
+        tolerance: Number(ck.tolerance) || 30,
+        softness: Number(ck.softness) || 32,
+        despill: ck.despill <= 0 ? -1 : Number(ck.despill) || 0.95,
+        scale: Number(ck.scale) || 1.0,
+        offset_x: Number(ck.offset_x) || 0,
+        offset_y: Number(ck.offset_y) || 0,
+        auto_crop: Number(ck.auto_crop) || 0,
+        edge_margin: Number(ck.edge_margin) || 8,
+        alpha_cutoff: Number(ck.alpha_cutoff) || 0.01,
+        show_mask: false,
+        text: ckTxt ? ck.text : '',
+        text_color: ck.text_color || '#FFFFFF',
+        text_outline: ck.text_outline || '#000000',
+        text_size: Number(ck.text_size) || 1.0,
+        text_x: Number(ck.text_x) || 0,
+        text_y: Number(ck.text_y) || 0,
+        text_opacity: Number(ck.text_opacity) || 1.0
+      } : {}
+    };
+  };
+  const updateVisualStyleBadges = () => {
+    const prof = $('up-carrier-profile')?.value || '';
+    const vs = state.visualStyle || {};
+    const vq = $('up-vignette-quick');
+    if (vq) {
+      vq.classList.toggle('hidden', !isVignetteProf(prof));
+      const pct = Math.round((vs.vignette_strength ?? 0.70) * 100);
+      if ($('up-vignette-quick-range')) $('up-vignette-quick-range').value = String(pct);
+      if ($('up-vignette-quick-val')) $('up-vignette-quick-val').textContent = `${pct}%`;
+    }
+    const badge = $('up-vstyle-badge');
+    if (badge) {
+      const tags = [];
+      if (vs.chroma_key && vs.chroma_key.source && vs.chroma_key.source.trim()) tags.push('🟢 Logo/Chroma Key');
+      if (vs.chroma_key && vs.chroma_key.text && vs.chroma_key.text.trim()) tags.push('✏️ Texto HD');
+      if (vs.hue_deg) tags.push(`🎨 Matiz ${vs.hue_deg > 0 ? '+' : ''}${vs.hue_deg}°`);
+      if (isVignetteProf(prof) && Math.round((vs.vignette_strength ?? 0.7) * 100) !== 70) tags.push(`🌘 Vinheta ${Math.round(vs.vignette_strength * 100)}%`);
+      if (vs.fractal_scale && Math.abs(vs.fractal_scale - 1.0) > 0.01) tags.push(`🔭 Zoom ${vs.fractal_scale.toFixed(2)}×`);
+      if (vs.fractal_param_a || vs.fractal_param_b) tags.push(`🌀 Const (${(vs.fractal_param_a||0).toFixed(2)}, ${(vs.fractal_param_b||0).toFixed(2)})`);
+      if (vs.focus_x || vs.focus_y) tags.push(`🎯 Foco (${(vs.focus_x||0).toFixed(2)}, ${(vs.focus_y||0).toFixed(2)})`);
+      if (vs.motion_prompt && vs.motion_prompt.trim()) tags.push(`✨ "${vs.motion_prompt.trim()}"`);
+      badge.classList.toggle('hidden', tags.length === 0);
+      badge.textContent = tags.length ? `Estúdio Visual ativo: ${tags.join(' · ')}` : '';
+    }
+  };
 
   const setUploadTab = (tab) => {
     state.uploadTab = (tab === 'artistic' || tab === 'arts' || tab === 'video') ? 'artistic' : 'create';
@@ -2277,9 +2427,27 @@ function bindEvents() {
     const hostLbl = hasHost ? 'Vídeo Base' : (useHostPreview ? 'Vídeo Base (ex.: Steamboat Willie)' : 'Sem Vídeo Base');
 
     const patLabels = {
+      'stealth-vignette': '🌘 Vinheta Noir Degradê (5,5× VHS)',
+      'stealth-vignette-turbo': '⚡ Vinheta Noir Turbo (7,7× VHS)',
+      'stealth-vhs-turbo': '📼 Super-VHS Turbo (6× VHS)',
+      'stealth-sepia': '🎞️ Ruído Sépia Antigo (6× VHS)',
+      'stealth-crt': '🧲 TV de Tubo / Ímã CRT (8× VHS)',
+      'stealth-dither': '🖥️ Dither Obra Dinn (12× VHS)',
+      'stealth-cctv': '📹 CCTV / Visão Noturna (10× VHS)',
+      'stealth-halftone': '📰 Retícula HQ / Halftone (8× VHS)',
+      'stealth-thermal': '🔥 Câmera Térmica FLIR (8× VHS)',
+      'stealth-anaglyph': '🌈 Aberração Cromática 3D (8× VHS)',
+      'stealth-glass': '💧 Vidro Canelado / Água DCT (6× VHS)',
+      'stealth-snow': '❄️ Nevasca / Brasas / Poeira (4× VHS)',
+      'stealth-woodcut': '🪵 Xilogravura / Cordel (12× VHS)',
+      'stealth-hatch-manga': '🖍️ Hachura Mangá P&B (12× VHS)',
+      'stealth-hatch-color': '🎨 Lápis de Cor / Sketch Colorido (8× VHS)',
+      'stealth-hatch-pen': '✒️ Bico de Pena / Gravura Clássica (8× VHS)',
+      'stealth-blueprint': '📐 Blueprint / Desenho Técnico CAD (8× VHS)',
+      'stealth-guilloche': '💵 Gravura de Cédula / Guilloché (8× VHS)',
       'stealth-stars': '✨ Furtivo: Máscara de Estrelas',
       'stealth-rain': '🌧️ Furtivo: Chuva em Tela Inteira',
-      'stealth-vhs': '📼 Furtivo: Fita VHS Analógica',
+      'stealth-vhs': '📼 Fita VHS Analógica',
       'stealth-film': '🎬 Furtivo: Cinema 35mm',
       'art-fullres': '🌌 Relevo Nítido Full-Res 2-bit',
       'art-chroma': '🌈 Cromático + 6 Tons',
@@ -2298,11 +2466,11 @@ function bindEvents() {
 
     const parts = [patLabels[prof] || prof];
     if (theme !== 'none') parts.push(themeLbl);
-    if (useHostPreview) parts.push(hasHost ? '🎬 Vídeo Base' : '🎬 Exemplo Vídeo Base');
+    if (useHostPreview) parts.push(hasHost ? '🎬 Vídeo/Imagem Base' : '🎬 Exemplo Base');
     const title = parts.join(' · ');
-    const cap = `Dados: ${intLabels[intensity] || 'Equilibrada'} · ${hdrLabel} · ${hostLbl} · Clique para expandir em HD!`;
+    const cap = `Dados: ${intLabels[intensity] || 'Equilibrada'} · ${hdrLabel} · ${hostLbl} · Clique para configurar e expandir em HD!`;
 
-    const baseUrl = `/api/preview/gif?profile=${encodeURIComponent(prof)}&theme=${encodeURIComponent(tKey)}&intensity=${encodeURIComponent(intensity)}&hide_header=${hideHdr ? '1' : '0'}&use_host=${useHostPreview ? '1' : '0'}`;
+    const baseUrl = `/api/preview/gif?profile=${encodeURIComponent(prof)}&theme=${encodeURIComponent(tKey)}&intensity=${encodeURIComponent(intensity)}&hide_header=${hideHdr ? '1' : '0'}&use_host=${useHostPreview ? '1' : '0'}` + getVisualStyleQuery();
     state.lastPreviewURL = baseUrl;
     if (!img.src.endsWith(baseUrl)) {
       img.style.opacity = '0.55';
@@ -2311,6 +2479,7 @@ function bindEvents() {
     }
     $('up-style-gif-title').textContent = title;
     $('up-style-gif-caption').textContent = cap;
+    updateVisualStyleBadges();
 
     // Live combination summary pill right under Padrão de Dados
     const comboEl = $('up-combo-hint');
@@ -2330,18 +2499,136 @@ function bindEvents() {
     }
   };
 
-  const openExpandedPreview = () => {
+  const syncVisualStudioControls = () => {
+    const vs = state.visualStyle;
+    const profEl = $('up-carrier-profile');
+    const themeEl = $('up-art-theme');
+    if ($('vs-profile') && profEl) {
+      if ($('vs-profile').innerHTML !== profEl.innerHTML) $('vs-profile').innerHTML = profEl.innerHTML;
+      $('vs-profile').value = profEl.value;
+    }
+    if ($('vs-theme') && themeEl) {
+      if ($('vs-theme').innerHTML !== themeEl.innerHTML) $('vs-theme').innerHTML = themeEl.innerHTML;
+      $('vs-theme').value = themeEl.value;
+    }
+    const prof = profEl?.value || '';
+    const theme = themeEl?.value || 'none';
+    if ($('vs-hue')) $('vs-hue').value = String(vs.hue_deg || 0);
+    if ($('vs-hue-val')) $('vs-hue-val').textContent = `${vs.hue_deg > 0 ? '+' : ''}${vs.hue_deg || 0}°`;
+    const vigPct = Math.round((vs.vignette_strength ?? 0.70) * 100);
+    if ($('vs-vignette-wrap')) $('vs-vignette-wrap').classList.toggle('hidden', !isVignetteProf(prof));
+    if ($('vs-vignette')) $('vs-vignette').value = String(vigPct);
+    if ($('vs-vignette-val')) $('vs-vignette-val').textContent = `${vigPct}%`;
+    const hasGen = theme && theme !== 'none';
+    if ($('vs-fractal-wrap')) $('vs-fractal-wrap').classList.toggle('hidden', !hasGen);
+    if ($('vs-scale')) $('vs-scale').value = String(vs.fractal_scale || 1.0);
+    if ($('vs-scale-val')) $('vs-scale-val').textContent = `${(vs.fractal_scale || 1.0).toFixed(2)}×`;
+    if ($('vs-param-a')) $('vs-param-a').value = String(vs.fractal_param_a || 0);
+    if ($('vs-param-a-val')) $('vs-param-a-val').textContent = (vs.fractal_param_a || 0).toFixed(2);
+    if ($('vs-param-b')) $('vs-param-b').value = String(vs.fractal_param_b || 0);
+    if ($('vs-param-b-val')) $('vs-param-b-val').textContent = (vs.fractal_param_b || 0).toFixed(2);
+    if ($('vs-focus-x')) $('vs-focus-x').value = String(vs.focus_x || 0);
+    if ($('vs-focus-x-val')) $('vs-focus-x-val').textContent = (vs.focus_x || 0).toFixed(2);
+    if ($('vs-focus-y')) $('vs-focus-y').value = String(vs.focus_y || 0);
+    if ($('vs-focus-y-val')) $('vs-focus-y-val').textContent = (vs.focus_y || 0).toFixed(2);
+    if ($('vs-motion-prompt') && $('vs-motion-prompt').value !== (vs.motion_prompt || '')) {
+      $('vs-motion-prompt').value = vs.motion_prompt || '';
+    }
+    const ck = getCK();
+    const hasCK = !!(ck.source && ck.source.trim());
+    const hasTxt = !!(ck.text && ck.text.trim());
+    if ($('vs-ck-source') && $('vs-ck-source').value !== (ck.source || '')) $('vs-ck-source').value = ck.source || '';
+    if ($('vs-ck-controls')) $('vs-ck-controls').classList.toggle('hidden', !hasCK);
+    if ($('vs-ck-color-val')) $('vs-ck-color-val').textContent = (!ck.color_hex || ck.color_hex === 'auto') ? 'Auto (Cantos)' : ck.color_hex.toUpperCase();
+    if ($('vs-ck-color-picker') && ck.color_hex && ck.color_hex.startsWith('#')) $('vs-ck-color-picker').value = ck.color_hex;
+    if ($('vs-ck-tol')) $('vs-ck-tol').value = String(ck.tolerance || 30);
+    if ($('vs-ck-tol-val')) $('vs-ck-tol-val').textContent = String(ck.tolerance || 30);
+    if ($('vs-ck-soft')) $('vs-ck-soft').value = String(ck.softness || 32);
+    if ($('vs-ck-soft-val')) $('vs-ck-soft-val').textContent = String(ck.softness || 32);
+    const dpPct = Math.round((ck.despill ?? 0.95) * 100);
+    if ($('vs-ck-despill')) $('vs-ck-despill').value = String(dpPct);
+    if ($('vs-ck-despill-val')) $('vs-ck-despill-val').textContent = `${dpPct}%`;
+    const scPct = Math.round((ck.scale || 1.0) * 100);
+    if ($('vs-ck-scale')) $('vs-ck-scale').value = String(scPct);
+    if ($('vs-ck-scale-val')) $('vs-ck-scale-val').textContent = `${scPct}%`;
+    const oxPct = Math.round((ck.offset_x || 0) * 100);
+    if ($('vs-ck-ox')) $('vs-ck-ox').value = String(oxPct);
+    if ($('vs-ck-ox-val')) $('vs-ck-ox-val').textContent = `${oxPct}%`;
+    const oyPct = Math.round((ck.offset_y || 0) * 100);
+    if ($('vs-ck-oy')) $('vs-ck-oy').value = String(oyPct);
+    if ($('vs-ck-oy-val')) $('vs-ck-oy-val').textContent = `${oyPct}%`;
+    if ($('vs-ck-autocrop')) $('vs-ck-autocrop').checked = ck.auto_crop !== -1;
+
+    if ($('vs-ck-text') && $('vs-ck-text').value !== (ck.text || '')) $('vs-ck-text').value = ck.text || '';
+    if ($('vs-ck-text-controls')) $('vs-ck-text-controls').classList.toggle('hidden', !hasTxt);
+    if ($('vs-ck-text-color')) $('vs-ck-text-color').value = ck.text_color || '#ffffff';
+    const outOn = ck.text_outline !== 'none';
+    if ($('vs-ck-text-outline-on')) $('vs-ck-text-outline-on').checked = outOn;
+    if ($('vs-ck-text-outline') && outOn && ck.text_outline?.startsWith('#')) $('vs-ck-text-outline').value = ck.text_outline;
+    const tsPct = Math.round((ck.text_size || 1.0) * 100);
+    if ($('vs-ck-tsize')) $('vs-ck-tsize').value = String(tsPct);
+    if ($('vs-ck-tsize-val')) $('vs-ck-tsize-val').textContent = `${tsPct}%`;
+    const topPct = Math.round((ck.text_opacity ?? 1.0) * 100);
+    if ($('vs-ck-top')) $('vs-ck-top').value = String(topPct);
+    if ($('vs-ck-top-val')) $('vs-ck-top-val').textContent = `${topPct}%`;
+    const txPct = Math.round((ck.text_x || 0) * 100);
+    if ($('vs-ck-tx')) $('vs-ck-tx').value = String(txPct);
+    if ($('vs-ck-tx-val')) $('vs-ck-tx-val').textContent = `${txPct}%`;
+    const tyPct = Math.round((ck.text_y || 0) * 100);
+    if ($('vs-ck-ty')) $('vs-ck-ty').value = String(tyPct);
+    if ($('vs-ck-ty-val')) $('vs-ck-ty-val').textContent = `${tyPct}%`;
+
+    if ($('vs-ck-safety-wrap')) $('vs-ck-safety-wrap').classList.toggle('hidden', !(hasCK || hasTxt));
+    const mPx = ck.edge_margin || 8;
+    const mLbl = mPx >= 22 ? 'Blindada' : (mPx >= 14 ? 'Segura' : 'Normal');
+    if ($('vs-ck-margin')) $('vs-ck-margin').value = String(mPx);
+    if ($('vs-ck-margin-px')) $('vs-ck-margin-px').textContent = `${mPx} px`;
+    if ($('vs-ck-margin-val')) $('vs-ck-margin-val').textContent = `${mPx} px (${mLbl})`;
+    const aPct = Math.max(1, Math.round((ck.alpha_cutoff || 0.01) * 100));
+    if ($('vs-ck-alpha')) $('vs-ck-alpha').value = String(aPct);
+    if ($('vs-ck-alpha-val')) $('vs-ck-alpha-val').textContent = `${aPct}%`;
+    if ($('vs-ck-show-mask')) $('vs-ck-show-mask').checked = !!ck.show_mask;
+    const stage = $('preview-focus-stage');
+    const dot = $('preview-focus-dot');
+    if (stage && dot) {
+      stage.classList.toggle('focusable', hasGen);
+      dot.classList.toggle('hidden', !hasGen);
+      dot.style.left = `${((vs.focus_x || 0) * 0.5 + 0.5) * 100}%`;
+      dot.style.top = `${((vs.focus_y || 0) * 0.5 + 0.5) * 100}%`;
+    }
+  };
+
+  const refreshExpandedPreviewHD = (immediate) => {
     const ov = $('modal-preview-expand');
     const bigImg = $('preview-expand-img');
-    if (!ov || !bigImg) return;
-    const baseUrl = state.lastPreviewURL || '/api/preview/gif?profile=art-fullres&theme=deepdream-l2&intensity=balanced&hide_header=1&use_host=0';
-    const hdUrl = baseUrl + '&size=large';
-    $('preview-expand-title').textContent = '🔍 ' + ($('up-style-gif-title')?.textContent || 'Prévia em Alta Definição');
-    $('preview-expand-caption').textContent = ($('up-style-gif-caption')?.textContent || '').replace(' · Clique para expandir em HD!', '') + ' · Renderizado em HD (640×360) direto do codec real do BrightVault.';
-    bigImg.style.opacity = '0.5';
-    bigImg.onload = () => { bigImg.style.opacity = '1'; };
-    bigImg.src = hdUrl;
+    if (!ov || ov.classList.contains('hidden') || !bigImg) return;
+    const run = () => {
+      updateStylePreviewGIF();
+      const baseUrl = state.lastPreviewURL || '/api/preview/gif?profile=art-fullres&theme=deepdream-l2&intensity=balanced&hide_header=1&use_host=0';
+      const hdUrl = baseUrl + '&size=large';
+      $('preview-expand-title').textContent = '🎨 ' + ($('up-style-gif-title')?.textContent || 'Estúdio Visual & Prévia HD');
+      $('preview-expand-caption').textContent = ($('up-style-gif-caption')?.textContent || '').replace(' · Clique para configurar e expandir em HD!', '') + ' · Prévia HD (640×360) renderizada ao vivo pelo codec real.';
+      $('preview-loading-pill')?.classList.remove('hidden');
+      bigImg.style.opacity = '0.55';
+      bigImg.onload = () => {
+        bigImg.style.opacity = '1';
+        $('preview-loading-pill')?.classList.add('hidden');
+        refreshCKHealthBadge();
+      };
+      bigImg.onerror = () => { $('preview-loading-pill')?.classList.add('hidden'); };
+      bigImg.src = hdUrl;
+    };
+    clearTimeout(vsPreviewDebounce);
+    if (immediate) run();
+    else vsPreviewDebounce = setTimeout(run, 220);
+  };
+
+  const openExpandedPreview = () => {
+    const ov = $('modal-preview-expand');
+    if (!ov) return;
+    syncVisualStudioControls();
     ov.classList.remove('hidden');
+    refreshExpandedPreviewHD(true);
   };
   const closeExpandedPreview = () => {
     $('modal-preview-expand')?.classList.add('hidden');
@@ -2349,6 +2636,277 @@ function bindEvents() {
   if ($('btn-expand-preview')) $('btn-expand-preview').onclick = openExpandedPreview;
   if ($('btn-expand-preview-img')) $('btn-expand-preview-img').onclick = openExpandedPreview;
   if ($('btn-close-preview-expand')) $('btn-close-preview-expand').onclick = closeExpandedPreview;
+  if ($('btn-vs-apply')) $('btn-vs-apply').onclick = () => { updateStylePreviewGIF(); closeExpandedPreview(); };
+  if ($('btn-vs-reset')) $('btn-vs-reset').onclick = () => {
+    state.visualStyle = { hue_deg: 0, vignette_strength: 0.70, fractal_scale: 1.0, fractal_param_a: 0, fractal_param_b: 0, focus_x: 0, focus_y: 0, motion_prompt: '', chroma_key: defaultCK() };
+    if ($('vs-ck-status')) $('vs-ck-status').classList.add('hidden');
+    syncVisualStudioControls();
+    refreshExpandedPreviewHD(true);
+  };
+  if ($('up-vignette-quick-range')) {
+    $('up-vignette-quick-range').oninput = (e) => {
+      const pct = parseInt(e.target.value, 10) || 0;
+      state.visualStyle.vignette_strength = pct / 100.0;
+      if ($('up-vignette-quick-val')) $('up-vignette-quick-val').textContent = `${pct}%`;
+      clearTimeout(vsPreviewDebounce);
+      vsPreviewDebounce = setTimeout(() => updateStylePreviewGIF(), 180);
+    };
+  }
+  if ($('vs-profile')) $('vs-profile').onchange = (e) => {
+    if ($('up-carrier-profile')) {
+      $('up-carrier-profile').value = e.target.value;
+      $('up-carrier-profile').dispatchEvent(new Event('change'));
+    }
+    syncVisualStudioControls();
+    refreshExpandedPreviewHD(true);
+  };
+  if ($('vs-theme')) $('vs-theme').onchange = (e) => {
+    if ($('up-art-theme')) {
+      $('up-art-theme').value = e.target.value;
+      $('up-art-theme').dispatchEvent(new Event('change'));
+    }
+    syncVisualStudioControls();
+    refreshExpandedPreviewHD(true);
+  };
+  const bindVSNum = (id, key, parseFn, fmtFn) => {
+    const el = $(id);
+    if (!el) return;
+    el.oninput = (e) => {
+      const val = parseFn(e.target.value);
+      state.visualStyle[key] = val;
+      if ($(id + '-val')) $(id + '-val').textContent = fmtFn(val);
+      if (key === 'focus_x' || key === 'focus_y') syncVisualStudioControls();
+      refreshExpandedPreviewHD(false);
+    };
+  };
+  bindVSNum('vs-hue', 'hue_deg', (v) => parseInt(v, 10) || 0, (v) => `${v > 0 ? '+' : ''}${v}°`);
+  bindVSNum('vs-vignette', 'vignette_strength', (v) => (parseInt(v, 10) || 0) / 100.0, (v) => `${Math.round(v * 100)}%`);
+  bindVSNum('vs-scale', 'fractal_scale', (v) => parseFloat(v) || 1.0, (v) => `${v.toFixed(2)}×`);
+  bindVSNum('vs-param-a', 'fractal_param_a', (v) => parseFloat(v) || 0, (v) => v.toFixed(2));
+  bindVSNum('vs-param-b', 'fractal_param_b', (v) => parseFloat(v) || 0, (v) => v.toFixed(2));
+  bindVSNum('vs-focus-x', 'focus_x', (v) => parseFloat(v) || 0, (v) => v.toFixed(2));
+  bindVSNum('vs-focus-y', 'focus_y', (v) => parseFloat(v) || 0, (v) => v.toFixed(2));
+  if ($('vs-motion-prompt')) {
+    $('vs-motion-prompt').oninput = (e) => {
+      state.visualStyle.motion_prompt = e.target.value;
+      refreshExpandedPreviewHD(false);
+    };
+  }
+  if ($('vs-prompt-chips')) {
+    $('vs-prompt-chips').querySelectorAll('.vs-chip').forEach((btn) => {
+      btn.onclick = () => {
+        const phrase = btn.dataset.prompt || '';
+        const cur = (state.visualStyle.motion_prompt || '').trim();
+        if (cur.toLowerCase().includes(phrase.toLowerCase())) {
+          state.visualStyle.motion_prompt = cur.replace(new RegExp('\\s*\\+?\\s*' + phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'ig'), '').replace(/^\s*\+\s*|\s*\+\s*$/g, '').trim();
+        } else {
+          state.visualStyle.motion_prompt = cur ? `${cur} + ${phrase}` : phrase;
+        }
+        if ($('vs-motion-prompt')) $('vs-motion-prompt').value = state.visualStyle.motion_prompt;
+        refreshExpandedPreviewHD(true);
+      };
+    });
+  }
+
+  // Chroma Key Foreground Overlay controls in Expanded Preview Studio
+  const loadChromaKeySource = async (rawSrc) => {
+    const src = (rawSrc || '').trim();
+    const stEl = $('vs-ck-status');
+    const ck = getCK();
+    if (!src) {
+      ck.source = '';
+      if (stEl) stEl.classList.add('hidden');
+      syncVisualStudioControls();
+      refreshExpandedPreviewHD(true);
+      return;
+    }
+    if (stEl) {
+      stEl.classList.remove('hidden');
+      stEl.textContent = /^https?:\/\//i.test(src) ? '⏳ Baixando vídeo Chroma Key do link para prévia ao vivo...' : '⏳ Carregando mídia Chroma Key...';
+    }
+    try {
+      const res = await api('/api/chromakey/resolve', { method: 'POST', body: JSON.stringify({ source: src }) });
+      ck.source = res.local_path || src;
+      if ($('vs-ck-source')) $('vs-ck-source').value = src;
+      if (stEl) stEl.textContent = `✅ Chroma Key pronto: ${res.name || 'mídia carregada'} (100% cego)`;
+      syncVisualStudioControls();
+      refreshExpandedPreviewHD(true);
+    } catch (err) {
+      if (stEl) stEl.textContent = `❌ ${err.message || err}`;
+      toast(err.message || 'Erro carregando Chroma Key', true);
+    }
+  };
+  if ($('btn-vs-ck-pick')) {
+    $('btn-vs-ck-pick').onclick = async () => {
+      try {
+        const res = await api('/api/system/pick-media?kind=video');
+        if (!res.cancelled && res.path) {
+          if ($('vs-ck-source')) $('vs-ck-source').value = res.path;
+          await loadChromaKeySource(res.path);
+        }
+      } catch (e) { toast(e.message, true); }
+    };
+  }
+  if ($('btn-vs-ck-load')) {
+    $('btn-vs-ck-load').onclick = () => loadChromaKeySource($('vs-ck-source')?.value || '');
+  }
+  if ($('vs-ck-source')) {
+    $('vs-ck-source').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); loadChromaKeySource(e.target.value); }
+    });
+  }
+  if ($('btn-vs-ck-clear')) {
+    $('btn-vs-ck-clear').onclick = () => {
+      if ($('vs-ck-source')) $('vs-ck-source').value = '';
+      loadChromaKeySource('');
+    };
+  }
+  document.querySelectorAll('[data-ck-color]').forEach((btn) => {
+    btn.onclick = () => {
+      const ck = getCK();
+      ck.color_hex = btn.dataset.ckColor || 'auto';
+      syncVisualStudioControls();
+      refreshExpandedPreviewHD(true);
+    };
+  });
+  if ($('vs-ck-color-picker')) {
+    $('vs-ck-color-picker').oninput = (e) => {
+      const ck = getCK();
+      ck.color_hex = e.target.value;
+      if ($('vs-ck-color-val')) $('vs-ck-color-val').textContent = e.target.value.toUpperCase();
+      refreshExpandedPreviewHD(false);
+    };
+  }
+  const bindCKNum = (id, key, parseFn, fmtFn) => {
+    const el = $(id);
+    if (!el) return;
+    el.oninput = (e) => {
+      const ck = getCK();
+      const val = parseFn(e.target.value);
+      ck[key] = val;
+      if ($(id + '-val')) $(id + '-val').textContent = fmtFn(val);
+      refreshExpandedPreviewHD(false);
+    };
+  };
+  bindCKNum('vs-ck-tol', 'tolerance', (v) => parseInt(v, 10) || 30, (v) => String(v));
+  bindCKNum('vs-ck-soft', 'softness', (v) => parseInt(v, 10) || 32, (v) => String(v));
+  bindCKNum('vs-ck-despill', 'despill', (v) => (parseInt(v, 10) || 0) / 100.0, (v) => `${Math.round(v * 100)}%`);
+  bindCKNum('vs-ck-scale', 'scale', (v) => (parseInt(v, 10) || 100) / 100.0, (v) => `${Math.round(v * 100)}%`);
+  bindCKNum('vs-ck-ox', 'offset_x', (v) => (parseInt(v, 10) || 0) / 100.0, (v) => `${Math.round(v * 100)}%`);
+  bindCKNum('vs-ck-oy', 'offset_y', (v) => (parseInt(v, 10) || 0) / 100.0, (v) => `${Math.round(v * 100)}%`);
+  if ($('vs-ck-autocrop')) {
+    $('vs-ck-autocrop').onchange = (e) => {
+      const ck = getCK();
+      ck.auto_crop = e.target.checked ? 0 : -1;
+      refreshExpandedPreviewHD(true);
+    };
+  }
+  const refreshCKHealthBadge = async () => {
+    const el = $('vs-ck-health');
+    if (!el) return;
+    const ck = getCK();
+    if (!isCKActive(ck)) { el.classList.add('hidden'); return; }
+    try {
+      const info = await api('/api/chromakey/inspect', { method: 'POST', body: JSON.stringify(getVisualStylePayload().chroma_key) });
+      if (!info || !info.active) { el.classList.add('hidden'); return; }
+      el.classList.remove('hidden');
+      const alphaTag = info.has_native_alpha ? ' · Alpha PNG nativo' : '';
+      if (info.warning) {
+        el.style.background = 'rgba(245,158,11,0.18)';
+        el.textContent = `⚠️ ${info.free_pct.toFixed(1)}% livre · ${info.warning}`;
+      } else {
+        el.style.background = 'rgba(16,185,129,0.14)';
+        el.textContent = `🛡️ ${info.free_pct.toFixed(1)}% área livre p/ dados · Cabeçalho: ${info.header_blocked}/${info.header_max_tol} (${info.header_ring})${alphaTag}`;
+      }
+    } catch (_) {}
+  };
+  if ($('vs-ck-text')) {
+    $('vs-ck-text').oninput = (e) => {
+      const ck = getCK();
+      ck.text = e.target.value;
+      syncVisualStudioControls();
+      refreshExpandedPreviewHD(false);
+    };
+  }
+  if ($('vs-ck-text-color')) {
+    $('vs-ck-text-color').oninput = (e) => { getCK().text_color = e.target.value; refreshExpandedPreviewHD(false); };
+  }
+  if ($('vs-ck-text-outline-on')) {
+    $('vs-ck-text-outline-on').onchange = (e) => {
+      const ck = getCK();
+      ck.text_outline = e.target.checked ? ($('vs-ck-text-outline')?.value || '#000000') : 'none';
+      refreshExpandedPreviewHD(true);
+    };
+  }
+  if ($('vs-ck-text-outline')) {
+    $('vs-ck-text-outline').oninput = (e) => {
+      const ck = getCK();
+      if ($('vs-ck-text-outline-on')) $('vs-ck-text-outline-on').checked = true;
+      ck.text_outline = e.target.value;
+      refreshExpandedPreviewHD(false);
+    };
+  }
+  document.querySelectorAll('[data-ck-tpos]').forEach((btn) => {
+    btn.onclick = () => {
+      const [px, py] = (btn.dataset.ckTpos || '0,0').split(',').map(Number);
+      const ck = getCK();
+      ck.text_x = px || 0;
+      ck.text_y = py || 0;
+      syncVisualStudioControls();
+      refreshExpandedPreviewHD(true);
+    };
+  });
+  bindCKNum('vs-ck-tsize', 'text_size', (v) => (parseInt(v, 10) || 100) / 100.0, (v) => `${Math.round(v * 100)}%`);
+  bindCKNum('vs-ck-top', 'text_opacity', (v) => (parseInt(v, 10) || 100) / 100.0, (v) => `${Math.round(v * 100)}%`);
+  bindCKNum('vs-ck-tx', 'text_x', (v) => (parseInt(v, 10) || 0) / 100.0, (v) => `${Math.round(v * 100)}%`);
+  bindCKNum('vs-ck-ty', 'text_y', (v) => (parseInt(v, 10) || 0) / 100.0, (v) => `${Math.round(v * 100)}%`);
+  document.querySelectorAll('[data-ck-margin]').forEach((btn) => {
+    btn.onclick = () => {
+      getCK().edge_margin = parseInt(btn.dataset.ckMargin, 10) || 8;
+      syncVisualStudioControls();
+      refreshExpandedPreviewHD(true);
+    };
+  });
+  if ($('vs-ck-margin')) {
+    $('vs-ck-margin').oninput = (e) => {
+      getCK().edge_margin = parseInt(e.target.value, 10) || 8;
+      syncVisualStudioControls();
+      refreshExpandedPreviewHD(false);
+    };
+  }
+  if ($('vs-ck-alpha')) {
+    $('vs-ck-alpha').oninput = (e) => {
+      const pct = parseInt(e.target.value, 10) || 1;
+      getCK().alpha_cutoff = pct / 100.0;
+      if ($('vs-ck-alpha-val')) $('vs-ck-alpha-val').textContent = `${pct}%`;
+      refreshExpandedPreviewHD(false);
+    };
+  }
+  if ($('vs-ck-show-mask')) {
+    $('vs-ck-show-mask').onchange = (e) => {
+      getCK().show_mask = !!e.target.checked;
+      refreshExpandedPreviewHD(true);
+    };
+  }
+  // Interactive click/drag crosshair on preview image to set Fractal Focus Point (FocusX, FocusY)!
+  if ($('preview-focus-stage')) {
+    let draggingFocus = false;
+    const applyFocusClick = (ev) => {
+      const theme = $('up-art-theme')?.value || 'none';
+      if (!theme || theme === 'none') return;
+      const rect = $('preview-focus-stage').getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      const nx = Math.max(-1, Math.min(1, ((ev.clientX - rect.left) / rect.width) * 2 - 1));
+      const ny = Math.max(-1, Math.min(1, ((ev.clientY - rect.top) / rect.height) * 2 - 1));
+      state.visualStyle.focus_x = Math.round(nx * 20) / 20;
+      state.visualStyle.focus_y = Math.round(ny * 20) / 20;
+      syncVisualStudioControls();
+      refreshExpandedPreviewHD(false);
+    };
+    $('preview-focus-stage').addEventListener('mousedown', (ev) => { draggingFocus = true; applyFocusClick(ev); });
+    window.addEventListener('mousemove', (ev) => { if (draggingFocus) applyFocusClick(ev); });
+    window.addEventListener('mouseup', () => { draggingFocus = false; });
+  }
   if ($('modal-preview-expand')) {
     $('modal-preview-expand').onclick = (e) => {
       if (e.target === $('modal-preview-expand')) closeExpandedPreview();
@@ -3016,7 +3574,8 @@ function bindEvents() {
         duration_source: isCarrier ? $('up-duration-source').value : 'files',
         padding_mode: isCarrier ? ($('up-padding-mode')?.value || 'auto') : 'start',
         cross_fec_mode: $('up-cross-fec')?.value || 'auto',
-        public_passwords: publicPasswords
+        public_passwords: publicPasswords,
+        visual_style: (isCarrier || isCKActive(state.visualStyle?.chroma_key)) ? getVisualStylePayload() : {}
       };
 
       if (state.pendingNativePaths.length) {
@@ -3031,7 +3590,7 @@ function bindEvents() {
         const fd = new FormData();
         Object.entries(commonOpts).forEach(([k, v]) => {
           let val;
-          if (k === 'public_passwords') val = JSON.stringify(v);
+          if (k === 'public_passwords' || k === 'visual_style') val = JSON.stringify(v);
           else if (Array.isArray(v)) val = v.join(',');
           else if (typeof v === 'boolean') val = v ? 'true' : 'false';
           else val = String(v);
@@ -3757,7 +4316,7 @@ function bindEvents() {
       const btn = $('bv-update-btn');
       const u = state.updateStatus;
       if (u && u.update_available && u.latest_version) {
-        if (!confirm(`Atualizar BrightVault automaticamente de v${u.current_version || '0.701'} para v${u.latest_version}?\n\nO programa irá baixar a nova versão do GitHub e reiniciar automaticamente.`)) return;
+        if (!confirm(`Atualizar BrightVault automaticamente de v${u.current_version || '0.702'} para v${u.latest_version}?\n\nO programa irá baixar a nova versão do GitHub e reiniciar automaticamente.`)) return;
         btn.disabled = true;
         btn.textContent = '⏳ Atualizando...';
         try {
@@ -3781,7 +4340,7 @@ function bindEvents() {
         } else if (res.update_available) {
           toast(`⬆️ Nova versão v${res.latest_version} disponível! Clique no indicador para atualizar.`, 6500);
         } else {
-          toast(`✅ BrightVault v${res.current_version || '0.701'} está na versão mais recente!`, 4000);
+          toast(`✅ BrightVault v${res.current_version || '0.702'} está na versão mais recente!`, 4000);
         }
       } catch (err) {
         toast('❌ ' + err.message, 5000);

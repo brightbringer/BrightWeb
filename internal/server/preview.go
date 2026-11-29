@@ -2,17 +2,30 @@ package server
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"image"
 	"image/color"
 	"image/gif"
+	_ "image/jpeg"
+	_ "image/png"
+	"math"
 	"math/rand"
 	"net/http"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
 
 	"ytcloud/internal/codec"
+	"ytcloud/internal/media"
+	"ytcloud/internal/sysutil"
+	"ytcloud/internal/youtube"
 )
 
 var (
@@ -256,7 +269,360 @@ func GeneratePreviewGIFWithHost(profCode, themeCode, intensityCode string, hideH
 	return GeneratePreviewGIFCustom(profCode, themeCode, intensityCode, hideHeader, forceHost, false, false)
 }
 
+// ParseVisualStyleQuery extracts VisualStyle parameters from URL query parameters.
+func ParseVisualStyleQuery(q url.Values) codec.VisualStyle {
+	pf := func(k string) float64 {
+		v := strings.TrimSpace(q.Get(k))
+		if v == "" {
+			return 0
+		}
+		f, _ := strconv.ParseFloat(v, 64)
+		return f
+	}
+	vs := codec.VisualStyle{
+		HueDeg:           pf("hue"),
+		VignetteStrength: pf("vignette"),
+		FractalScale:     pf("scale"),
+		FractalParamA:    pf("param_a"),
+		FractalParamB:    pf("param_b"),
+		FocusX:           pf("focus_x"),
+		FocusY:           pf("focus_y"),
+		MotionPrompt:     strings.TrimSpace(q.Get("motion_prompt")),
+		ChromaKey: codec.ChromaKeyConfig{
+			Source:      strings.Trim(strings.TrimSpace(q.Get("ck_source")), `"`),
+			ColorHex:    strings.TrimSpace(q.Get("ck_color")),
+			Tolerance:   pf("ck_tol"),
+			Softness:    pf("ck_soft"),
+			Despill:     pf("ck_despill"),
+			Scale:       pf("ck_scale"),
+			OffsetX:     pf("ck_ox"),
+			OffsetY:     pf("ck_oy"),
+			EdgeMargin:  int(math.Round(pf("ck_margin"))),
+			AlphaCutoff: pf("ck_alpha"),
+			ShowMask:    q.Get("ck_show_mask") == "1" || q.Get("ck_show_mask") == "true",
+			Text:        q.Get("ck_text"),
+			TextColor:   strings.TrimSpace(q.Get("ck_text_color")),
+			TextOutline: strings.TrimSpace(q.Get("ck_text_outline")),
+			TextSize:    pf("ck_text_size"),
+			TextX:       pf("ck_text_x"),
+			TextY:       pf("ck_text_y"),
+			TextOpacity: pf("ck_text_op"),
+		},
+	}
+	if q.Get("vignette") == "0" {
+		vs.VignetteStrength = -1 // explicit 0% vignette
+	}
+	if q.Get("ck_despill") == "0" {
+		vs.ChromaKey.Despill = -1 // explicit 0% despill
+	}
+	switch strings.ToLower(strings.TrimSpace(q.Get("ck_autocrop"))) {
+	case "1", "true", "on":
+		vs.ChromaKey.AutoCrop = 1
+	case "0", "false", "off", "-1":
+		vs.ChromaKey.AutoCrop = -1
+	}
+	return vs
+}
+
+var (
+	ckCacheMu       sync.Mutex
+	ckPreviewFrames = map[string][]*codec.ChromaKeyMaskFrame{}
+)
+
+func ckCachedURLPath(rawURL string) string {
+	h := sha256.Sum256([]byte(strings.TrimSpace(rawURL)))
+	cacheDir := filepath.Join(os.TempDir(), "ytcloud-ck-cache")
+	return filepath.Join(cacheDir, "ck_"+hex.EncodeToString(h[:8])+".mp4")
+}
+
+// ResolveChromaKeyMedia resolves a local video/image path OR downloads & caches a remote/YouTube
+// green-screen link into a local temp file so both Live Preview and Encoding reuse it instantly!
+func ResolveChromaKeyMedia(tools media.ToolStatus, ytOpts youtube.YtDlpOptions, rawSource string) (localPath string, fromURL bool, err error) {
+	src := strings.Trim(strings.TrimSpace(rawSource), `"`)
+	if src == "" {
+		return "", false, fmt.Errorf("informe um arquivo de vídeo/imagem ou link do YouTube")
+	}
+	lower := strings.ToLower(src)
+	if !strings.HasPrefix(lower, "http://") && !strings.HasPrefix(lower, "https://") {
+		st, sErr := os.Stat(src)
+		if sErr != nil || st.IsDir() {
+			return "", false, fmt.Errorf("arquivo Chroma Key não encontrado: %s", src)
+		}
+		return src, false, nil
+	}
+
+	target := ckCachedURLPath(src)
+	if st, sErr := os.Stat(target); sErr == nil && st.Size() > 1024 {
+		return target, true, nil
+	}
+	if !tools.HasYtDlp {
+		return "", true, fmt.Errorf("yt-dlp necessário para baixar vídeos Chroma Key do YouTube")
+	}
+	_ = os.MkdirAll(filepath.Dir(target), 0o755)
+	tmpOut := target + ".tmp.%(ext)s"
+	runDL := func(extraArgs []string, fmtStr string) (string, error) {
+		args := []string{"--no-playlist", "--no-warnings"}
+		if tools.FFmpegPath != "" {
+			args = append(args, "--ffmpeg-location", filepath.Dir(tools.FFmpegPath))
+		}
+		if tools.JSRuntime != "" {
+			args = append(args, "--js-runtimes", tools.JSRuntime)
+		}
+		if ytOpts.CookiesBrowser != "" {
+			args = append(args, "--cookies-from-browser", ytOpts.CookiesBrowser)
+		} else if ytOpts.CookiesFile != "" {
+			args = append(args, "--cookies", ytOpts.CookiesFile)
+		}
+		args = append(args, extraArgs...)
+		args = append(args, "-f", fmtStr, "--merge-output-format", "mp4", "-o", tmpOut, src)
+		cmd := exec.Command(tools.YtDlpPath, args...)
+		sysutil.ApplySubprocessAttrs(cmd, true)
+		var stderr bytes.Buffer
+		cmd.Stderr = &stderr
+		e := cmd.Run()
+		return strings.TrimSpace(stderr.String()), e
+	}
+
+	fmtPref := "bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=1080]/best[height<=1080]/best"
+	errMsg, dlErr := runDL(nil, fmtPref)
+	if dlErr != nil {
+		errMsg, dlErr = runDL([]string{"--extractor-args", "youtube:player_client=android,web"}, fmtPref)
+	}
+	if dlErr != nil {
+		errMsg, dlErr = runDL([]string{"--extractor-args", "youtube:player_client=android,web"}, "best")
+	}
+	if dlErr != nil {
+		return "", true, fmt.Errorf("erro baixando vídeo Chroma Key: %v — %s", dlErr, errMsg)
+	}
+	matches, _ := filepath.Glob(target + ".tmp.*")
+	for _, m := range matches {
+		if strings.HasSuffix(m, ".part") {
+			continue
+		}
+		_ = os.Remove(target)
+		if rErr := os.Rename(m, target); rErr == nil {
+			return target, true, nil
+		}
+		return m, true, nil
+	}
+	return "", true, fmt.Errorf("não foi possível localizar o vídeo Chroma Key baixado")
+}
+
+func loadChromaKeyPreviewFrames(cfg codec.ChromaKeyConfig, w, h, nFrames int) []*codec.ChromaKeyMaskFrame {
+	if !cfg.Enabled() {
+		return nil
+	}
+	src := strings.Trim(strings.TrimSpace(cfg.Source), `"`)
+	localPath := ""
+	var mtime int64
+	var sz int64
+	if src != "" {
+		localPath = src
+		lower := strings.ToLower(src)
+		if strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://") {
+			cached := ckCachedURLPath(src)
+			if st, err := os.Stat(cached); err == nil && st.Size() > 1024 {
+				localPath = cached
+				mtime, sz = st.ModTime().UnixNano(), st.Size()
+			} else if !cfg.HasText() {
+				return nil
+			} else {
+				localPath = ""
+			}
+		} else if st, err := os.Stat(localPath); err == nil && !st.IsDir() {
+			mtime, sz = st.ModTime().UnixNano(), st.Size()
+		} else if !cfg.HasText() {
+			return nil
+		} else {
+			localPath = ""
+		}
+	}
+	key := fmt.Sprintf("%s|%d|%d|%s|%.1f|%.1f|%.2f|%.2f|%.2f|%.2f|%d|%d|%.4f|t:%s|%s|%s|%.2f|%.2f|%.2f|%.2f",
+		localPath, mtime, sz,
+		cfg.ColorHex, cfg.Tolerance, cfg.Softness, cfg.Despill, cfg.Scale, cfg.OffsetX, cfg.OffsetY, cfg.AutoCrop,
+		cfg.EdgeMargin, cfg.AlphaCutoff,
+		cfg.Text, cfg.TextColor, cfg.TextOutline, cfg.TextSize, cfg.TextX, cfg.TextY, cfg.TextOpacity)
+	ckCacheMu.Lock()
+	if cached, ok := ckPreviewFrames[key]; ok {
+		ckCacheMu.Unlock()
+		return cached
+	}
+	ckCacheMu.Unlock()
+
+	tools := media.DetectTools()
+	if !tools.HasFFmpeg {
+		return nil
+	}
+	frames, err := codec.ExtractChromaKeyPreviewFrames(tools.FFmpegPath, tools.FFprobePath, localPath, w, h, nFrames, 12, cfg)
+	if err != nil || len(frames) == 0 {
+		return nil
+	}
+	ckCacheMu.Lock()
+	if len(ckPreviewFrames) > 8 {
+		ckPreviewFrames = map[string][]*codec.ChromaKeyMaskFrame{}
+	}
+	ckPreviewFrames[key] = frames
+	ckCacheMu.Unlock()
+	return frames
+}
+
+// ChromaKeyInspectResult reports live safety-mask health for the Expanded Preview Studio UI.
+type ChromaKeyInspectResult struct {
+	Active         bool    `json:"active"`
+	FreePct        float64 `json:"free_pct"`
+	HeaderBlocked  int     `json:"header_blocked"`
+	HeaderMaxTol   int     `json:"header_max_tol"`
+	HeaderRing     string  `json:"header_ring"`
+	HasNativeAlpha bool    `json:"has_native_alpha"`
+	Safe           bool    `json:"safe"`
+	Warning        string  `json:"warning,omitempty"`
+}
+
+// InspectChromaKeyMask computes live safety & capacity telemetry for a ChromaKeyConfig (reusing preview cache!).
+func InspectChromaKeyMask(cfg codec.ChromaKeyConfig) ChromaKeyInspectResult {
+	if !cfg.Enabled() {
+		return ChromaKeyInspectResult{Active: false, HeaderMaxTol: 38}
+	}
+	frames := loadChromaKeyPreviewFrames(cfg, 1280, 720, 4)
+	if len(frames) == 0 {
+		return ChromaKeyInspectResult{Active: false, HeaderMaxTol: 38}
+	}
+	var sumFree float64
+	maxBlocked := 0
+	ringName := "Topo/Rodapé"
+	hasAlpha := false
+	for _, fg := range frames {
+		sumFree += fg.FreePct
+		if fg.HeaderBlocked > maxBlocked {
+			maxBlocked = fg.HeaderBlocked
+		}
+		if fg.HeaderRing == codec.CKRingLeftRight {
+			ringName = "Laterais (auto)"
+		}
+		if fg.HasNativeAlpha {
+			hasAlpha = true
+		}
+	}
+	avgFree := math.Round((sumFree/float64(len(frames)))*10) / 10
+	safe := avgFree >= 12.0 && maxBlocked <= 26
+	warn := ""
+	if avgFree < 12.0 {
+		warn = "Quase toda a tela está coberta! Reduza a Escala ou Margem para liberar espaço aos dados."
+	} else if maxBlocked > 32 {
+		warn = fmt.Sprintf("Atenção: %d/38 células do anel de cabeçalho invadidas — afaste levemente o elemento das bordas!", maxBlocked)
+	} else if maxBlocked > 20 {
+		warn = fmt.Sprintf("Anel de cabeçalho (%s) com %d/38 células tocadas — ainda seguro, mas perto do limite.", ringName, maxBlocked)
+	}
+	return ChromaKeyInspectResult{
+		Active:         true,
+		FreePct:        avgFree,
+		HeaderBlocked:  maxBlocked,
+		HeaderMaxTol:   38,
+		HeaderRing:     ringName,
+		HasNativeAlpha: hasAlpha,
+		Safe:           safe,
+		Warning:        warn,
+	}
+}
+
+var (
+	hostImgCacheMu sync.Mutex
+	hostImgCache   = map[string]*codec.YUVFrame{}
+)
+
+// loadPreviewHostImage decodes a local JPG/PNG image into a 1280x720 YUV420p frame (cover-cropped) with caching.
+func loadPreviewHostImage(imgPath string, w, h int) *codec.YUVFrame {
+	p := strings.Trim(strings.TrimSpace(imgPath), `"`)
+	if p == "" {
+		return nil
+	}
+	st, err := os.Stat(p)
+	if err != nil || st.IsDir() || st.Size() > 35*1024*1024 {
+		return nil
+	}
+	key := fmt.Sprintf("%s|%d|%d", p, st.ModTime().UnixNano(), st.Size())
+	hostImgCacheMu.Lock()
+	if cached, ok := hostImgCache[key]; ok {
+		hostImgCacheMu.Unlock()
+		return cached
+	}
+	hostImgCacheMu.Unlock()
+
+	f, err := os.Open(p)
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+	img, _, err := image.Decode(f)
+	if err != nil {
+		return nil
+	}
+	b := img.Bounds()
+	sw, sh := b.Dx(), b.Dy()
+	if sw <= 0 || sh <= 0 {
+		return nil
+	}
+	// Cover crop to match w:h aspect
+	srcAspect := float64(sw) / float64(sh)
+	dstAspect := float64(w) / float64(h)
+	cropW, cropH := float64(sw), float64(sh)
+	if srcAspect > dstAspect {
+		cropW = cropH * dstAspect
+	} else {
+		cropH = cropW / dstAspect
+	}
+	ox := float64(b.Min.X) + (float64(sw)-cropW)*0.5
+	oy := float64(b.Min.Y) + (float64(sh)-cropH)*0.5
+
+	out := codec.NewYUVFrame(w, h)
+	Y, U, V := out.YPlane(), out.UPlane(), out.VPlane()
+	uvW := w / 2
+	clampB := func(v float64, lo, hi float64) byte {
+		if v < lo {
+			return byte(lo)
+		}
+		if v > hi {
+			return byte(hi)
+		}
+		return byte(math.Round(v))
+	}
+	for y := 0; y < h; y++ {
+		sy := int(oy + (float64(y)+0.5)*cropH/float64(h))
+		if sy >= b.Max.Y {
+			sy = b.Max.Y - 1
+		}
+		yOff := y * w
+		evenY := (y & 1) == 0
+		uvOff := (y >> 1) * uvW
+		for x := 0; x < w; x++ {
+			sx := int(ox + (float64(x)+0.5)*cropW/float64(w))
+			if sx >= b.Max.X {
+				sx = b.Max.X - 1
+			}
+			r16, g16, b16, _ := img.At(sx, sy).RGBA()
+			rf, gf, bf := float64(r16>>8), float64(g16>>8), float64(b16>>8)
+			Y[yOff+x] = clampB(16.0+(65.481*rf+128.553*gf+24.966*bf)/255.0, 16, 235)
+			if evenY && (x&1) == 0 {
+				U[uvOff+(x>>1)] = clampB(128.0+(-37.797*rf-74.203*gf+112.0*bf)/255.0, 16, 240)
+				V[uvOff+(x>>1)] = clampB(128.0+(112.0*rf-93.786*gf-18.214*bf)/255.0, 16, 240)
+			}
+		}
+	}
+
+	hostImgCacheMu.Lock()
+	if len(hostImgCache) > 8 {
+		hostImgCache = map[string]*codec.YUVFrame{}
+	}
+	hostImgCache[key] = out
+	hostImgCacheMu.Unlock()
+	return out
+}
+
 func GeneratePreviewGIFCustom(profCode, themeCode, intensityCode string, hideHeader, forceHost, explicitHost, large bool) ([]byte, error) {
+	return GeneratePreviewGIFStyled(profCode, themeCode, intensityCode, hideHeader, forceHost, explicitHost, large, "", codec.VisualStyle{})
+}
+
+func GeneratePreviewGIFStyled(profCode, themeCode, intensityCode string, hideHeader, forceHost, explicitHost, large bool, hostPath string, style codec.VisualStyle) ([]byte, error) {
 	prof, err := codec.ProfileByCode(profCode)
 	if err != nil {
 		prof = codec.Profiles[codec.ProfileArtStego]
@@ -281,7 +647,13 @@ func GeneratePreviewGIFCustom(profCode, themeCode, intensityCode string, hideHea
 	if large {
 		pw, ph = 640, 360
 	}
-	cacheKey := fmt.Sprintf("%s|%s|%d|%v|%v|%dx%d", profCode, themeCode, maskIntensity, hideHeader, useHost, pw, ph)
+	cacheKey := fmt.Sprintf("%s|%s|%d|%v|%v|%dx%d|%s|%.1f|%.2f|%.2f|%.2f|%.2f|%.2f|%.2f|%s|ck:%s|%s|%.1f|%.1f|%.2f|%.2f|%.2f|%.2f|%d|%d|%.4f|%v|t:%s|%s|%s|%.2f|%.2f|%.2f|%.2f",
+		profCode, themeCode, maskIntensity, hideHeader, useHost, pw, ph, hostPath,
+		style.HueDeg, style.VignetteStrength, style.FractalScale, style.FractalParamA, style.FractalParamB, style.FocusX, style.FocusY, style.MotionPrompt,
+		style.ChromaKey.Source, style.ChromaKey.ColorHex, style.ChromaKey.Tolerance, style.ChromaKey.Softness, style.ChromaKey.Despill,
+		style.ChromaKey.Scale, style.ChromaKey.OffsetX, style.ChromaKey.OffsetY, style.ChromaKey.AutoCrop,
+		style.ChromaKey.EdgeMargin, style.ChromaKey.AlphaCutoff, style.ChromaKey.ShowMask,
+		style.ChromaKey.Text, style.ChromaKey.TextColor, style.ChromaKey.TextOutline, style.ChromaKey.TextSize, style.ChromaKey.TextX, style.ChromaKey.TextY, style.ChromaKey.TextOpacity)
 	previewCacheMu.Lock()
 	if cached, ok := previewCache[cacheKey]; ok {
 		previewCacheMu.Unlock()
@@ -298,6 +670,10 @@ func GeneratePreviewGIFCustom(profCode, themeCode, intensityCode string, hideHea
 	if useHost && (prof.ArtMode == "subtractive-y2" || prof.ArtMode == "video-bw") {
 		baseFlags |= codec.FlagHostManchester
 	}
+	if ((prof.ArtMode == "art-fullres" || prof.ArtMode == "art-fractal3d" || prof.ArtMode == "subtractive-y2") && style.HasCustomGeometry()) ||
+		(prof.ArtMode == "video-fractal-chroma" && (style.HasCustomGeometry() || style.HasCustomHue())) {
+		baseFlags |= codec.FlagHostManchester
+	}
 	capB := prof.PayloadCapacityLayoutWithFlags(w, h, true, baseFlags)
 	if capB <= 0 {
 		return nil, fmt.Errorf("capacidade inválida para preview")
@@ -306,21 +682,43 @@ func GeneratePreviewGIFCustom(profCode, themeCode, intensityCode string, hideHea
 	payload := make([]byte, capB)
 	rng.Read(payload)
 
+	var staticUserHost *codec.YUVFrame
+	if useHost && hostPath != "" {
+		staticUserHost = loadPreviewHostImage(hostPath, w, h)
+	}
 	var hostGray [][]byte
 	var sw, sh int
-	if useHost {
+	if useHost && staticUserHost == nil {
 		hostGray, sw, sh = loadSteamboatHost()
 	}
 
 	pal := getPreviewPalette()
 	dst := codec.NewYUVFrame(w, h)
 	var hostBuf *codec.YUVFrame
-	if useHost && len(hostGray) > 0 {
+	if useHost && staticUserHost == nil && len(hostGray) > 0 {
 		hostBuf = codec.NewYUVFrame(w, h)
-		// Initialize neutral chroma in hostBuf (Steamboat Willie is B&W)
-		for i := range hostBuf.UPlane() {
-			hostBuf.UPlane()[i] = 128
-			hostBuf.VPlane()[i] = 128
+		// Subtle warm golden-sky tint on demo Steamboat host when showcasing Vignette Noir or Hue shift
+		// so color-to-B&W degradê and Matiz rotation are immediately visible in preview!
+		colorDemo := prof.ArtMode == "stealth-vignette" || prof.ArtMode == "stealth-vignette-turbo" ||
+			prof.ArtMode == "stealth-halftone" || prof.ArtMode == "stealth-anaglyph" ||
+			prof.ArtMode == "stealth-glass" || prof.ArtMode == "stealth-snow" || prof.ArtMode == "stealth-hatch-color" || style.HasCustomHue()
+		if colorDemo {
+			uvW, uvH := w/2, h/2
+			uP, vP := hostBuf.UPlane(), hostBuf.VPlane()
+			for cy := 0; cy < uvH; cy++ {
+				fy := float64(cy) / float64(uvH)
+				off := cy * uvW
+				for cx := 0; cx < uvW; cx++ {
+					fx := float64(cx) / float64(uvW)
+					uP[off+cx] = byte(112 + int(32*math.Sin(fx*3.14+0.4)))
+					vP[off+cx] = byte(148 - int(28*fy))
+				}
+			}
+		} else {
+			for i := range hostBuf.UPlane() {
+				hostBuf.UPlane()[i] = 128
+				hostBuf.VPlane()[i] = 128
+			}
 		}
 	}
 
@@ -329,13 +727,20 @@ func GeneratePreviewGIFCustom(profCode, themeCode, intensityCode string, hideHea
 		Delay: make([]int, nFrames),
 	}
 
+	var ckFrames []*codec.ChromaKeyMaskFrame
+	if style.ChromaKey.Enabled() {
+		ckFrames = loadChromaKeyPreviewFrames(style.ChromaKey, w, h, nFrames)
+	}
+	ckSubMode := codec.ChromaKeySubModeForProfile(prof)
+
 	for i := 0; i < nFrames; i++ {
 		var curHost *codec.YUVFrame
-		if hostBuf != nil {
+		if staticUserHost != nil {
+			curHost = staticUserHost
+		} else if hostBuf != nil {
 			upscaleGray4x(hostGray[i%len(hostGray)], sw, sh, hostBuf)
 			curHost = hostBuf
 		}
-		// Perturb payload slightly each frame so data texture shimmers authentically like a real container!
 		payload[0] = byte(i * 37)
 		payload[len(payload)/2] = byte(i * 73)
 		hdr := codec.FrameHeader{
@@ -345,12 +750,37 @@ func GeneratePreviewGIFCustom(profCode, themeCode, intensityCode string, hideHea
 			FrameIndex:  uint32(i * 2),
 			TotalFrames: uint32(nFrames * 2),
 		}
-		if err := codec.EncodeFrameWithHost(dst, curHost, prof, hdr, payload); err != nil {
+		if len(ckFrames) > 0 {
+			fg := ckFrames[i%len(ckFrames)]
+			ckCap, _ := codec.ChromaKeyPayloadCapacity(fg, w, h, ckSubMode)
+			pl := payload
+			if ckCap > len(pl) {
+				pl = make([]byte, ckCap)
+				rng.Read(pl)
+			} else if ckCap >= 0 {
+				pl = pl[:ckCap]
+			}
+			// Only pass host background when user explicitly supplied a local host image (otherwise render crisp fractal/blueprint/popart!)
+			var bgHost *codec.YUVFrame
+			if staticUserHost != nil {
+				bgHost = staticUserHost
+			}
+			if err := codec.EncodeChromaKeyFrame(dst, bgHost, fg, prof, hdr, pl, style); err != nil {
+				return nil, err
+			}
+			if style.ChromaKey.ShowMask {
+				codec.DrawChromaKeyMaskOverlay(dst, fg)
+			}
+			outGIF.Image[i] = downsampleYUVToPalettedSize(dst, pal, pw, ph, false)
+			outGIF.Delay[i] = 10
+			continue
+		}
+		if err := codec.EncodeFrameWithHostAndStyle(dst, curHost, prof, hdr, payload, style); err != nil {
 			return nil, err
 		}
 		zoom2x := !large && codec.IsGeometricArtMode(prof.ArtMode) && !useHost
 		outGIF.Image[i] = downsampleYUVToPalettedSize(dst, pal, pw, ph, zoom2x)
-		outGIF.Delay[i] = 14 // ~7.1 FPS smooth loop
+		outGIF.Delay[i] = 14
 	}
 
 	var buf bytes.Buffer
@@ -379,8 +809,10 @@ func (s *Server) handlePreviewGIF(w http.ResponseWriter, r *http.Request) {
 	explicitHost := rawUseHost != ""
 	useHost := rawUseHost == "1" || rawUseHost == "true"
 	large := q.Get("size") == "large" || q.Get("size") == "hd"
+	hostPath := q.Get("host_path")
+	style := ParseVisualStyleQuery(q)
 
-	data, err := GeneratePreviewGIFCustom(prof, theme, intensity, hideHdr, useHost, explicitHost, large)
+	data, err := GeneratePreviewGIFStyled(prof, theme, intensity, hideHdr, useHost, explicitHost, large, hostPath, style)
 	if err != nil {
 		writeError(w, 400, err.Error())
 		return
@@ -419,4 +851,35 @@ func (s *Server) handlePreviewAudio(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "audio/wav")
 	w.Header().Set("Cache-Control", "no-store")
 	_, _ = w.Write(wav)
+}
+
+func (s *Server) handleResolveChromaKey(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Source string `json:"source"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, 400, "JSON inválido")
+		return
+	}
+	tools := media.DetectTools()
+	localPath, fromURL, err := ResolveChromaKeyMedia(tools, s.ytDlpOpts(), req.Source)
+	if err != nil {
+		writeError(w, 400, err.Error())
+		return
+	}
+	writeJSON(w, map[string]any{
+		"ok":         true,
+		"local_path": localPath,
+		"from_url":   fromURL,
+		"name":       filepath.Base(localPath),
+	})
+}
+
+func (s *Server) handleInspectChromaKey(w http.ResponseWriter, r *http.Request) {
+	var cfg codec.ChromaKeyConfig
+	if err := json.NewDecoder(r.Body).Decode(&cfg); err != nil {
+		writeError(w, 400, "JSON inválido")
+		return
+	}
+	writeJSON(w, InspectChromaKeyMask(cfg))
 }

@@ -98,7 +98,7 @@
         <img src="/favicon.png" class="logo-sm-img" alt="BrightVault">
         <strong id="vault-title">BrightVault</strong>
         <span class="badge" id="stats-badge">0 arquivos</span>
-        <button type="button" class="ver-pill" id="bv-update-btn" title="Versão do BrightVault — clique para verificar ou atualizar pelo GitHub">v0.701</button>
+        <button type="button" class="ver-pill" id="bv-update-btn" title="Versão do BrightVault — clique para verificar ou atualizar pelo GitHub">v0.702</button>
       </div>
 
       <div class="topbar-actions">
@@ -483,6 +483,28 @@
               <div class="hint-box" style="margin:0">
                 <div style="font-weight:600;margin-bottom:5px">🧩 1. Padrão de Dados (Modulação Óptica)</div>
                 <select id="up-carrier-profile">
+                  <optgroup label="🔥 Máscaras Estilizadas Alta Densidade (4×–12× VHS · 0% erro VP9)">
+                    <option value="stealth-dither">🖥️ Dither Obra Dinn (12× VHS · Recorde ~12,9 MB/min 2K · 9,2× VP9)</option>
+                    <option value="stealth-cctv">📹 CCTV / Visão Noturna (10× VHS · Fósforo Verde + Matiz)</option>
+                    <option value="stealth-halftone">📰 Retícula HQ / Halftone Pop-Art (8× VHS · Pontos Ben-Day)</option>
+                    <option value="stealth-thermal">🔥 Câmera Térmica FLIR (8× VHS · Paleta Ironbow + Matiz)</option>
+                    <option value="stealth-anaglyph">🌈 Aberração Cromática 3D / Glitch Cyberpunk (8× VHS)</option>
+                    <option value="stealth-crt">🧲 TV de Tubo / Ímã CRT (8× VHS · Plasma Magnético)</option>
+                    <option value="stealth-vignette-turbo">⚡ Vinheta Noir Turbo (7,7× VHS · Centro HD + Chroma Sombra)</option>
+                    <option value="stealth-vhs-turbo">📼 Super-VHS Turbo (6× VHS · Scanlines HD + Bleed)</option>
+                    <option value="stealth-sepia">🎞️ Ruído Sépia Antigo (6× VHS · Cinema 1920 + Matiz)</option>
+                    <option value="stealth-glass">💧 Vidro Canelado / Água DCT (6× VHS · Ondas Suaves)</option>
+                    <option value="stealth-vignette">🌘 Vinheta Noir Degradê (5,5× VHS · Centro HD Intocado · Menor Bitrate VP9)</option>
+                    <option value="stealth-snow">❄️ Nevasca / Brasas / Poeira (4× VHS · Furtiva · 90% Imagem Limpa)</option>
+                  </optgroup>
+                  <optgroup label="✒️ Hachuras &amp; Gravuras Artísticas (8×–12× VHS · 0% erro VP9)">
+                    <option value="stealth-woodcut">🪵 Xilogravura / Cordel (12× VHS · Recorde 8,7× VP9 · Papel Kraft + Matiz)</option>
+                    <option value="stealth-hatch-manga">🖍️ Hachura Mangá P&amp;B (12× VHS · Nanquim 3b/8×8 + Matiz)</option>
+                    <option value="stealth-hatch-color">🎨 Lápis de Cor / Sketch Colorido (8× VHS · 100% Cores Originais)</option>
+                    <option value="stealth-hatch-pen">✒️ Bico de Pena / Gravura Clássica (8× VHS · Papel Antigo + Matiz)</option>
+                    <option value="stealth-blueprint">📐 Blueprint / Desenho Técnico CAD (8× VHS · Contornos + Grade)</option>
+                    <option value="stealth-guilloche">💵 Gravura de Cédula / Guilloché (8× VHS · Estilo Dólar Intaglio)</option>
+                  </optgroup>
                   <optgroup label="🕵️ Máscaras Furtivas (Zero Grade · Passam Despercebidas)">
                     <option value="stealth-stars">✨ Máscara de Estrelas Tela Inteira (3b/estrela · 0% erro H.264/VP9 · até 221 MB/h 4K)</option>
                     <option value="stealth-rain">🌧️ Filtro de Chuva Tela Inteira (2b/gota · Cega · até 258 MB/h 4K)</option>
@@ -506,6 +528,11 @@
                   </optgroup>
                 </select>
                 <div id="up-combo-hint" class="muted sm-txt" style="margin-top:5px;margin-bottom:0"></div>
+                <div id="up-vignette-quick" class="vs-quick-row hidden">
+                  <label style="margin:0;white-space:nowrap">🌘 Força da Vinheta: <b id="up-vignette-quick-val">70%</b></label>
+                  <input type="range" id="up-vignette-quick-range" min="0" max="100" step="5" value="70">
+                </div>
+                <div id="up-vstyle-badge" class="vs-active-badge hidden"></div>
               </div>
 
               <!-- 2. EFEITO ARTÍSTICO (OPCIONAL — PODE OU NÃO SER UTILIZADO) -->
@@ -1081,7 +1108,7 @@
 
           <!-- SOBRE: INTUITO CIENTÍFICO & WHITE-HAT -->
           <div class="set-group" style="border-color:rgba(56,189,248,.35)">
-            <div class="set-group-title">🔬 Intuito Científico &amp; Pesquisa White-Hat (BrightVault v0.701)</div>
+            <div class="set-group-title">🔬 Intuito Científico &amp; Pesquisa White-Hat (BrightVault v0.702)</div>
             <p class="muted sm-txt" style="line-height:1.5;margin-bottom:6px">
               O <b>BrightVault</b> (junto ao navegador <b>BrightWeb</b>) é um projeto aberto de pesquisa científica e engenharia experimental voltado ao estudo da resistência, preservação e recuperação de dados binários através de canais ruidosos com compressão severa com perdas — como codecs de vídeo modernos (H.264, VP9 e AV1) sob transcodificação, redução de bitrate variável (VBR) e subamostragem cromática (<code>YUV420p</code>). A pesquisa explora teoria da informação aplicada, códigos corretores de erros Reed-Solomon intra-frame e inter-frame (<i>Cross-Frame RS</i>), esteganografia óptica resiliente e compressão híbrida por camadas.
             </p>
@@ -1491,16 +1518,226 @@
     <img id="lightbox-img" alt="Preview">
   </div>
 
-  <!-- MODAL EXPANDIDO DE PRÉVIA HD (SOBREPÕE O MODAL DE UPLOAD SEM FECHÁ-LO) -->
+  <!-- MODAL EXPANDIDO DE PRÉVIA HD + ESTÚDIO VISUAL AO VIVO (SOBREPÕE O MODAL DE UPLOAD SEM FECHÁ-LO) -->
   <div id="modal-preview-expand" class="modal-overlay-top hidden">
-    <div class="preview-expand-card">
+    <div class="preview-expand-card preview-studio-card">
       <div class="modal-head">
-        <h3 id="preview-expand-title">🔍 Prévia em Alta Definição</h3>
-        <button type="button" class="btn-mini" id="btn-close-preview-expand" title="Fechar (Esc)">✕</button>
+        <h3 id="preview-expand-title">🎨 Estúdio Visual &amp; Prévia HD</h3>
+        <div class="flex-row" style="gap:6px">
+          <button type="button" class="btn sm" id="btn-vs-reset" title="Restaurar estilo visual padrão">🔄 Resetar</button>
+          <button type="button" class="btn sm primary" id="btn-vs-apply">✅ Aplicar</button>
+          <button type="button" class="btn-mini" id="btn-close-preview-expand" title="Fechar (Esc)">✕</button>
+        </div>
       </div>
-      <div class="preview-expand-body">
-        <img id="preview-expand-img" alt="Prévia animada ampliada em HD">
-        <div id="preview-expand-caption" class="muted sm-txt" style="margin-top:8px;margin-bottom:0;text-align:center"></div>
+      <div class="preview-studio-grid">
+        <div class="preview-studio-stage-col">
+          <div class="preview-focus-stage" id="preview-focus-stage" title="Clique ou arraste na imagem para mover o Ponto de Foco do fractal/efeito">
+            <img id="preview-expand-img" alt="Prévia animada ampliada em HD" draggable="false">
+            <div id="preview-focus-dot" class="preview-focus-dot hidden" title="Ponto de Foco (arraste ou clique para mover)"></div>
+            <div id="preview-loading-pill" class="preview-loading-pill hidden">⏳ Renderizando prévia...</div>
+          </div>
+          <div id="preview-expand-caption" class="muted sm-txt" style="margin-top:8px;margin-bottom:0;text-align:center"></div>
+        </div>
+        <div class="preview-studio-controls">
+          <div class="vs-sec">
+            <div class="vs-sec-title">🎬 Máscara &amp; Efeito</div>
+            <label style="margin-top:2px">Padrão / Máscara</label>
+            <select id="vs-profile"></select>
+            <label style="margin-top:6px">Gerador / Efeito Artístico</label>
+            <select id="vs-theme"></select>
+          </div>
+
+          <div class="vs-sec">
+            <div class="vs-sec-title">🎨 Cor &amp; Filtro</div>
+            <div class="vs-slider-head">
+              <label>Matiz (Hue)</label>
+              <span class="vs-val" id="vs-hue-val">0°</span>
+            </div>
+            <input type="range" id="vs-hue" class="hue-slider" min="-180" max="180" step="5" value="0">
+
+            <div id="vs-vignette-wrap" class="hidden" style="margin-top:8px">
+              <div class="vs-slider-head">
+                <label>🌘 Força da Vinheta (Degradê P&amp;B)</label>
+                <span class="vs-val" id="vs-vignette-val">70%</span>
+              </div>
+              <input type="range" id="vs-vignette" min="0" max="100" step="5" value="70">
+              <div class="vs-scale-hints"><span>0% Suave</span><span>70% Cinema</span><span>100% Noir P&amp;B</span></div>
+            </div>
+          </div>
+
+          <div class="vs-sec" id="vs-fractal-wrap">
+            <div class="vs-sec-title">🌀 Gerador / Fractal &amp; Ponto de Foco</div>
+            <div class="vs-slider-head">
+              <label>Zoom / Escala</label>
+              <span class="vs-val" id="vs-scale-val">1.00×</span>
+            </div>
+            <input type="range" id="vs-scale" min="0.25" max="4.0" step="0.05" value="1.0">
+
+            <div class="vs-slider-head" style="margin-top:6px">
+              <label>Constante A (cRe / Freq.)</label>
+              <span class="vs-val" id="vs-param-a-val">0.00</span>
+            </div>
+            <input type="range" id="vs-param-a" min="-1.5" max="1.5" step="0.05" value="0">
+
+            <div class="vs-slider-head" style="margin-top:6px">
+              <label>Constante B (cIm / Espiral)</label>
+              <span class="vs-val" id="vs-param-b-val">0.00</span>
+            </div>
+            <input type="range" id="vs-param-b" min="-1.5" max="1.5" step="0.05" value="0">
+
+            <div class="row-2" style="margin-top:6px">
+              <div>
+                <div class="vs-slider-head"><label>Foco X</label><span class="vs-val" id="vs-focus-x-val">0.00</span></div>
+                <input type="range" id="vs-focus-x" min="-1.0" max="1.0" step="0.05" value="0">
+              </div>
+              <div>
+                <div class="vs-slider-head"><label>Foco Y</label><span class="vs-val" id="vs-focus-y-val">0.00</span></div>
+                <input type="range" id="vs-focus-y" min="-1.0" max="1.0" step="0.05" value="0">
+              </div>
+            </div>
+            <div class="muted sm-txt" style="margin:4px 0 0;font-size:10.5px">💡 Dica: clique diretamente na imagem à esquerda para posicionar o foco!</div>
+          </div>
+
+          <div class="vs-sec">
+            <div class="vs-sec-title">✨ Prompt de Movimento &amp; Matiz</div>
+            <input type="text" id="vs-motion-prompt" placeholder="Ex.: zoom infinito + arco-íris lento, orbitar foco...">
+            <div class="vs-chips" id="vs-prompt-chips">
+              <button type="button" class="vs-chip" data-prompt="arco-íris lento">🌈 Arco-íris</button>
+              <button type="button" class="vs-chip" data-prompt="zoom infinito">🔭 Zoom</button>
+              <button type="button" class="vs-chip" data-prompt="orbitar foco">🪐 Orbitar</button>
+              <button type="button" class="vs-chip" data-prompt="pulsar cores">💓 Pulsar</button>
+              <button type="button" class="vs-chip" data-prompt="espiral rápida">🌀 Espiral</button>
+              <button type="button" class="vs-chip" data-prompt="deriva suave">🌊 Suave</button>
+              <button type="button" class="vs-chip" data-prompt="congelar">❄️ Congelar</button>
+            </div>
+          </div>
+
+          <div class="vs-sec" id="vs-chromakey-sec">
+            <div class="vs-sec-title">🟢 Primeiro Plano: Chroma Key, Logo PNG &amp; Texto</div>
+            <div class="muted sm-txt" style="margin:0 0 6px;font-size:10.5px">Coloque um <b>vídeo fundo verde</b> (local ou YouTube), um <b>Logo PNG/WebP transparente</b> (Alpha nativo) e/ou um <b>Texto HD</b> na frente — bordas e transparências ficam 100% protegidas fora dos dados!</div>
+            <div style="display:flex;gap:4px;align-items:center">
+              <input type="text" id="vs-ck-source" placeholder="Logo .png/.webp, vídeo fundo verde ou link YouTube..." style="flex:1;min-width:0">
+              <button type="button" class="btn sm" id="btn-vs-ck-pick" title="Escolher vídeo ou logo/imagem local">📂</button>
+              <button type="button" class="btn sm primary" id="btn-vs-ck-load" title="Baixar/carregar na prévia ao vivo">▶</button>
+              <button type="button" class="btn sm" id="btn-vs-ck-clear" title="Remover mídia">✕</button>
+            </div>
+            <div id="vs-ck-status" class="muted sm-txt hidden" style="margin:4px 0 0;font-size:10.5px"></div>
+
+            <div id="vs-ck-controls" class="hidden" style="margin-top:8px">
+              <div class="vs-slider-head">
+                <label>Cor-Chave (ignorado p/ PNG transparente)</label>
+                <span class="vs-val" id="vs-ck-color-val">Auto (Cantos)</span>
+              </div>
+              <div style="display:flex;gap:5px;align-items:center;flex-wrap:wrap;margin:2px 0 6px">
+                <button type="button" class="vs-chip" data-ck-color="auto">✨ Auto</button>
+                <button type="button" class="vs-chip" data-ck-color="#00FF00">🟢 Verde</button>
+                <button type="button" class="vs-chip" data-ck-color="#0000FF">🔵 Azul</button>
+                <button type="button" class="vs-chip" data-ck-color="#FF00FF">🟣 Magenta</button>
+                <input type="color" id="vs-ck-color-picker" value="#00ff00" title="Escolher cor personalizada" style="width:28px;height:24px;padding:0;border:none;background:transparent;cursor:pointer">
+              </div>
+
+              <div class="row-2" style="margin-top:4px">
+                <div>
+                  <div class="vs-slider-head"><label>Tolerância</label><span class="vs-val" id="vs-ck-tol-val">30</span></div>
+                  <input type="range" id="vs-ck-tol" min="8" max="90" step="2" value="30">
+                </div>
+                <div>
+                  <div class="vs-slider-head"><label>Suavidade</label><span class="vs-val" id="vs-ck-soft-val">32</span></div>
+                  <input type="range" id="vs-ck-soft" min="4" max="80" step="2" value="32">
+                </div>
+              </div>
+
+              <div class="row-2" style="margin-top:4px">
+                <div>
+                  <div class="vs-slider-head"><label>Despill (Anti-Halo)</label><span class="vs-val" id="vs-ck-despill-val">95%</span></div>
+                  <input type="range" id="vs-ck-despill" min="0" max="100" step="5" value="95">
+                </div>
+                <div>
+                  <div class="vs-slider-head"><label>Escala Mídia</label><span class="vs-val" id="vs-ck-scale-val">100%</span></div>
+                  <input type="range" id="vs-ck-scale" min="20" max="160" step="5" value="100">
+                </div>
+              </div>
+
+              <div class="row-2" style="margin-top:4px">
+                <div>
+                  <div class="vs-slider-head"><label>Posição X</label><span class="vs-val" id="vs-ck-ox-val">0%</span></div>
+                  <input type="range" id="vs-ck-ox" min="-100" max="100" step="5" value="0">
+                </div>
+                <div>
+                  <div class="vs-slider-head"><label>Posição Y</label><span class="vs-val" id="vs-ck-oy-val">0%</span></div>
+                  <input type="range" id="vs-ck-oy" min="-100" max="100" step="5" value="0">
+                </div>
+              </div>
+
+              <label style="display:flex;align-items:center;gap:6px;margin-top:6px;font-size:11px;cursor:pointer">
+                <input type="checkbox" id="vs-ck-autocrop" checked>
+                <span>Auto-enquadrar vídeos verticais / Shorts (9:16)</span>
+              </label>
+            </div>
+
+            <div style="margin-top:10px;padding-top:8px;border-top:1px solid rgba(255,255,255,0.08)">
+              <div class="vs-slider-head"><label>✏️ Texto / Marca d'Água HD (opcional · 1 ou + linhas)</label></div>
+              <textarea id="vs-ck-text" rows="2" placeholder="Ex.: MEU ARQUIVO&#10;btweb://meusite.btw" style="width:100%;resize:vertical;font-size:12px;padding:6px 8px;border-radius:6px;background:rgba(0,0,0,0.28);color:inherit;border:1px solid rgba(255,255,255,0.12)"></textarea>
+              <div id="vs-ck-text-controls" class="hidden" style="margin-top:6px">
+                <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:6px;font-size:11px">
+                  <label style="display:flex;align-items:center;gap:4px">Cor <input type="color" id="vs-ck-text-color" value="#ffffff" style="width:24px;height:20px;border:none;background:transparent;cursor:pointer"></label>
+                  <label style="display:flex;align-items:center;gap:4px"><input type="checkbox" id="vs-ck-text-outline-on" checked> Contorno <input type="color" id="vs-ck-text-outline" value="#000000" style="width:24px;height:20px;border:none;background:transparent;cursor:pointer"></label>
+                  <button type="button" class="vs-chip" data-ck-tpos="0,-0.65">⬆️ Topo</button>
+                  <button type="button" class="vs-chip" data-ck-tpos="0,0">🎯 Centro</button>
+                  <button type="button" class="vs-chip" data-ck-tpos="0,0.68">⬇️ Rodapé</button>
+                  <button type="button" class="vs-chip" data-ck-tpos="0.62,0.72">↘️ Canto</button>
+                </div>
+                <div class="row-2">
+                  <div>
+                    <div class="vs-slider-head"><label>Tamanho</label><span class="vs-val" id="vs-ck-tsize-val">100%</span></div>
+                    <input type="range" id="vs-ck-tsize" min="40" max="250" step="5" value="100">
+                  </div>
+                  <div>
+                    <div class="vs-slider-head"><label>Opacidade</label><span class="vs-val" id="vs-ck-top-val">100%</span></div>
+                    <input type="range" id="vs-ck-top" min="25" max="100" step="5" value="100">
+                  </div>
+                </div>
+                <div class="row-2" style="margin-top:4px">
+                  <div>
+                    <div class="vs-slider-head"><label>Texto X</label><span class="vs-val" id="vs-ck-tx-val">0%</span></div>
+                    <input type="range" id="vs-ck-tx" min="-100" max="100" step="5" value="0">
+                  </div>
+                  <div>
+                    <div class="vs-slider-head"><label>Texto Y</label><span class="vs-val" id="vs-ck-ty-val">0%</span></div>
+                    <input type="range" id="vs-ck-ty" min="-100" max="100" step="5" value="0">
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div id="vs-ck-safety-wrap" class="hidden" style="margin-top:10px;padding-top:8px;border-top:1px solid rgba(255,255,255,0.08)">
+              <div class="vs-slider-head">
+                <label>🛡️ Proteção de Bordas &amp; Transparência</label>
+                <span class="vs-val" id="vs-ck-margin-val">8 px (Normal)</span>
+              </div>
+              <div style="display:flex;gap:5px;flex-wrap:wrap;margin:2px 0 6px">
+                <button type="button" class="vs-chip" data-ck-margin="8">Normal (8px)</button>
+                <button type="button" class="vs-chip" data-ck-margin="16">Segura (16px)</button>
+                <button type="button" class="vs-chip" data-ck-margin="24">Blindada (24px)</button>
+              </div>
+              <div class="row-2">
+                <div>
+                  <div class="vs-slider-head"><label>Margem Extra</label><span class="vs-val" id="vs-ck-margin-px">8 px</span></div>
+                  <input type="range" id="vs-ck-margin" min="4" max="32" step="2" value="8">
+                </div>
+                <div>
+                  <div class="vs-slider-head"><label>Excluir Opac. ≥</label><span class="vs-val" id="vs-ck-alpha-val">1%</span></div>
+                  <input type="range" id="vs-ck-alpha" min="1" max="15" step="1" value="1">
+                </div>
+              </div>
+              <label style="display:flex;align-items:center;gap:6px;margin-top:6px;font-size:11px;cursor:pointer">
+                <input type="checkbox" id="vs-ck-show-mask">
+                <span>🔍 Visualizar área de dados (verde) vs. bordas protegidas (vermelho) na prévia</span>
+              </label>
+              <div id="vs-ck-health" class="muted sm-txt hidden" style="margin:6px 0 0;padding:5px 8px;border-radius:6px;background:rgba(16,185,129,0.12);font-size:10.5px"></div>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   </div>

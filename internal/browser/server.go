@@ -406,9 +406,18 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/publish/demo", s.handlePublishDemo)
 	s.mux.HandleFunc("/api/preview/gif", s.handlePreviewGIF)
 	s.mux.HandleFunc("/api/preview/audio", s.handlePreviewAudio)
+	s.mux.HandleFunc("/api/chromakey/resolve", s.handleResolveChromaKey)
+	s.mux.HandleFunc("/api/chromakey/inspect", s.handleInspectChromaKey)
+	s.mux.HandleFunc("/api/playlist/entries", s.handlePlaylistEntries)
+	s.mux.HandleFunc("/api/playlist/peek-item", s.handlePlaylistPeekItem)
+	s.mux.HandleFunc("/api/builder/preview", s.handleBuilderPreview)
+	s.mux.HandleFunc("/api/builder/export", s.handleBuilderExport)
+	s.mux.HandleFunc("/api/builder/load", s.handleBuilderLoad)
+	s.mux.HandleFunc("/api/builder/asset", s.handleBuilderAsset)
 	s.mux.HandleFunc("/api/media/probe-duration", s.handleProbeMediaDuration)
 	s.mux.HandleFunc("/api/system/path-stats", s.handlePathStats)
 	s.mux.HandleFunc("/api/system/pick-video", s.handlePickVideo)
+	s.mux.HandleFunc("/api/system/pick-image", s.handlePickImage)
 	s.mux.HandleFunc("/api/system/pick-audio", s.handlePickAudio)
 	s.mux.HandleFunc("/api/system/pick-folder", s.handlePickFolder)
 	s.mux.HandleFunc("/api/system/open-folder", s.handleOpenFolder)
@@ -545,8 +554,10 @@ func (s *Server) handlePreviewGIF(w http.ResponseWriter, r *http.Request) {
 	explicitHost := rawUseHost != ""
 	useHost := rawUseHost == "1" || rawUseHost == "true"
 	large := q.Get("size") == "large" || q.Get("size") == "hd"
+	hostPath := q.Get("host_path")
+	style := server.ParseVisualStyleQuery(q)
 
-	data, err := server.GeneratePreviewGIFCustom(prof, theme, intensity, hideHdr, useHost, explicitHost, large)
+	data, err := server.GeneratePreviewGIFStyled(prof, theme, intensity, hideHdr, useHost, explicitHost, large, hostPath, style)
 	if err != nil {
 		writeError(w, 400, err.Error())
 		return
@@ -585,6 +596,42 @@ func (s *Server) handlePreviewAudio(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "audio/wav")
 	w.Header().Set("Cache-Control", "no-store")
 	_, _ = w.Write(wav)
+}
+
+func (s *Server) handleResolveChromaKey(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Source string `json:"source"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, 400, "JSON inválido")
+		return
+	}
+	tools := media.DetectTools()
+	ytOpts := youtube.YtDlpOptions{
+		YtDlpPath:  tools.YtDlpPath,
+		FFmpegPath: tools.FFmpegPath,
+		JSRuntime:  tools.JSRuntime,
+	}
+	localPath, fromURL, err := server.ResolveChromaKeyMedia(tools, ytOpts, req.Source)
+	if err != nil {
+		writeError(w, 400, err.Error())
+		return
+	}
+	writeJSON(w, map[string]any{
+		"ok":         true,
+		"local_path": localPath,
+		"from_url":   fromURL,
+		"name":       filepath.Base(localPath),
+	})
+}
+
+func (s *Server) handleInspectChromaKey(w http.ResponseWriter, r *http.Request) {
+	var cfg codec.ChromaKeyConfig
+	if err := json.NewDecoder(r.Body).Decode(&cfg); err != nil {
+		writeError(w, 400, "JSON inválido")
+		return
+	}
+	writeJSON(w, server.InspectChromaKeyMask(cfg))
 }
 
 func (s *Server) handlePathStats(w http.ResponseWriter, r *http.Request) {
@@ -1201,7 +1248,13 @@ func (s *Server) MountMultiVideoSite(videoPaths []string, origSource, subPath, d
 	// Normalize common top-level directory prefix (e.g. "meusite/index.html" -> "index.html")
 	normFiles, rootPrefix := normalizeSiteFileTree(memFiles)
 	entryPath := detectEntryPath(normFiles, subPath)
-	title := extractHTMLTitle(normFiles[entryPath])
+	title := ""
+	if manifest.SiteMeta != nil && strings.TrimSpace(manifest.SiteMeta.Title) != "" {
+		title = strings.TrimSpace(manifest.SiteMeta.Title)
+	}
+	if title == "" {
+		title = extractHTMLTitle(normFiles[entryPath])
+	}
 	if title == "" {
 		if ytID := youtube.ExtractVideoID(origSource); ytID != "" {
 			title = "BrightWeb · " + ytID
@@ -1563,20 +1616,27 @@ func (s *Server) handleNavigate(w http.ResponseWriter, r *http.Request) {
 		site, needLayers, err := s.MountMultiVideoSite(videoPaths, joinedSrc, subPath, dispAddr, effPWs, job)
 		if err != nil {
 			s.mu.Lock()
-			job.NeedLayers = needLayers
 			job.CachedVideo = videoPaths[0]
 			s.mu.Unlock()
+			// Plausible Deniability standard: password-protected videos, private vaults, wrong passwords,
+			// and ordinary non-site YouTube videos ALL present the exact same neutral prompt!
+			if needLayers > 0 || isPlausibleDeniabilityError(err) {
+				s.finishJob(job, "needs_password", map[string]any{
+					"address":         dispAddr,
+					"tried_passwords": len(effPWs) > 0,
+				}, nil)
+				return
+			}
 			s.finishJob(job, "error", nil, err)
 			return
 		}
 		if needLayers > 0 && site == nil {
 			s.mu.Lock()
-			job.NeedLayers = needLayers
 			job.CachedVideo = videoPaths[0]
 			s.mu.Unlock()
 			s.finishJob(job, "needs_password", map[string]any{
-				"password_layers": needLayers,
 				"address":         dispAddr,
+				"tried_passwords": len(effPWs) > 0,
 			}, nil)
 			return
 		}
@@ -2041,13 +2101,70 @@ const ytwebBridgeScript = `<script>
       if (!a) return;
       var href = a.getAttribute('href') || '';
       if (/^(btweb|ytweb):\/\//i.test(href) || a.hasAttribute('data-btweb') || a.hasAttribute('data-ytweb')) {
+        if (href === '#') { e.preventDefault(); return; }
         e.preventDefault();
-        window.parent.postMessage({type:'btweb-navigate', url: href}, '*');
+        var pws = [];
+        var rawPw = a.getAttribute('data-bt-pw') || '';
+        if (rawPw) {
+          pws = rawPw.split('||').map(function(s){ return s.trim(); }).filter(Boolean);
+        }
+        window.parent.postMessage({type:'btweb-navigate', url: href, passwords: pws}, '*');
       }
     }, true);
+
+    var seq = 1, pending = {};
+    window.addEventListener('message', function(ev){
+      var m = ev && ev.data;
+      if (!m || m.type !== 'btweb-api-res' || !m.reqId) return;
+      var h = pending[m.reqId];
+      if (!h) return;
+      delete pending[m.reqId];
+      if (m.ok) h.res(m.data); else h.rej(new Error(m.error || 'erro na ponte BTWeb'));
+    });
+    function callHost(action, payload){
+      return new Promise(function(res, rej){
+        var id = 'req_' + (seq++) + '_' + Date.now();
+        pending[id] = {res: res, rej: rej};
+        window.parent.postMessage({type:'btweb-api-req', reqId: id, action: action, payload: payload || {}}, '*');
+        setTimeout(function(){
+          if (pending[id]) { delete pending[id]; rej(new Error('timeout BTWeb')); }
+        }, 45000);
+      });
+    }
+    window.BTWeb = {
+      navigate: function(url, passwords){ window.parent.postMessage({type:'btweb-navigate', url: String(url || ''), passwords: Array.isArray(passwords) ? passwords : (passwords ? [String(passwords)] : [])}, '*'); },
+      currentAddress: function(){ return callHost('current_address', {}); },
+      playlistEntries: function(url, forceReload){ return callHost('playlist_entries', {url: String(url || ''), force_reload: !!forceReload}); },
+      peekItem: function(address, passwords){ return callHost('peek_item', {address: String(address || ''), passwords: Array.isArray(passwords) ? passwords : []}); }
+    };
   } catch(_) {}
 })();
 </script>`
+
+func isPlausibleDeniabilityError(err error) bool {
+	if err == nil {
+		return false
+	}
+	low := strings.ToLower(err.Error())
+	for _, k := range []string{
+		"nenhum frame ytcloud",
+		"erro lendo cabeçalho",
+		"assinatura mágica",
+		"cofre privado",
+		"senha",
+		"authentication failed",
+		"cipher:",
+		"manifesto",
+		"frame de dados",
+		"falhou na correção fec",
+		"não encontrado no vídeo",
+	} {
+		if strings.Contains(low, k) {
+			return true
+		}
+	}
+	return false
+}
 
 // handleServeSite serves any decoded file from RAM for /site/<siteID>/<path...>
 func (s *Server) handleServeSite(w http.ResponseWriter, r *http.Request) {
@@ -2138,10 +2255,17 @@ func renderDirectoryIndexHTML(site *MountedSite) []byte {
 	var b bytes.Buffer
 	b.WriteString(`<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8"><title>`)
 	b.WriteString(html.EscapeString(site.Title))
-	b.WriteString(`</title><style>body{font-family:Segoe UI,sans-serif;background:#070b16;color:#e6eefc;padding:28px;margin:0}h1{font-size:20px;color:#38bdf8;margin-bottom:6px}p{color:#8ea2cc;font-size:13px;margin-bottom:16px}table{width:100%;border-collapse:collapse;background:#10182d;border:1px solid #22325a;border-radius:10px;overflow:hidden}th,td{padding:10px 12px;border-bottom:1px solid #1d2b4f;text-align:left;font-size:13px}a{color:#7dd3fc;text-decoration:none;font-weight:600}a:hover{text-decoration:underline}</style></head><body><h1>📂 Índice Óptico — `)
+	b.WriteString(`</title><style>body{font-family:Segoe UI,sans-serif;background:#070b16;color:#e6eefc;padding:28px;margin:0}h1{font-size:21px;color:#38bdf8;margin:0 0 6px}p{color:#8ea2cc;font-size:13px;margin:0 0 16px}table{width:100%;border-collapse:collapse;background:#10182d;border:1px solid #22325a;border-radius:10px;overflow:hidden}th,td{padding:10px 12px;border-bottom:1px solid #1d2b4f;text-align:left;font-size:13px}a{color:#7dd3fc;text-decoration:none;font-weight:600}a:hover{text-decoration:underline}.dl-btn{display:inline-block;padding:5px 10px;border-radius:7px;background:#38bdf8;color:#04111d;font-size:12px;font-weight:700;text-decoration:none}.dl-btn:hover{opacity:.9;text-decoration:none}</style></head><body><h1>📦 Arquivos Decodificados — `)
 	b.WriteString(html.EscapeString(site.Title))
-	b.WriteString(`</h1><p>Este vídeo não possui <code>index.html</code> na raiz. Clique em qualquer arquivo decodificado abaixo para abrir:</p><table><thead><tr><th>Arquivo</th><th>Tipo</th><th>Tamanho</th></tr></thead><tbody>`)
+	b.WriteString(`</h1><p>Pacote de arquivos ópticos pronto na RAM (sem <code>index.html</code>). Clique no nome para abrir ou em <b>Baixar</b> para salvar no computador:</p><table><thead><tr><th>Arquivo</th><th>Tipo</th><th>Tamanho</th><th style="width:110px">Ação</th></tr></thead><tbody>`)
 	for _, f := range site.FileList {
+		sz := fmt.Sprintf("%d B", f.Size)
+		if f.Size >= 1024*1024 {
+			sz = fmt.Sprintf("%.2f MB", float64(f.Size)/(1024*1024))
+		} else if f.Size >= 1024 {
+			sz = fmt.Sprintf("%.1f KB", float64(f.Size)/1024)
+		}
+		baseName := filepath.Base(f.Path)
 		b.WriteString(`<tr><td><a href="`)
 		b.WriteString(html.EscapeString(f.Path))
 		b.WriteString(`">`)
@@ -2149,8 +2273,12 @@ func renderDirectoryIndexHTML(site *MountedSite) []byte {
 		b.WriteString(`</a></td><td>`)
 		b.WriteString(html.EscapeString(f.MimeType))
 		b.WriteString(`</td><td>`)
-		b.WriteString(fmt.Sprintf("%d B", f.Size))
-		b.WriteString(`</td></tr>`)
+		b.WriteString(sz)
+		b.WriteString(`</td><td><a class="dl-btn" href="`)
+		b.WriteString(html.EscapeString(f.Path))
+		b.WriteString(`" download="`)
+		b.WriteString(html.EscapeString(baseName))
+		b.WriteString(`">⬇️ Baixar</a></td></tr>`)
 	}
 	b.WriteString(`</tbody></table>`)
 	b.WriteString(ytwebBridgeScript)
@@ -2183,8 +2311,10 @@ type PublishOptions struct {
 	PaddingMode         string   `json:"padding_mode"`    // "auto", "spread", "start"
 	OptimizePNGLossless bool     `json:"optimize_png_lossless"`
 	Shards              int      `json:"shards"`         // 1 = single video, 2..16 = multi-video parallel sharding (YTSH001)
-	CrossFECMode        string   `json:"cross_fec_mode"` // "auto", "max" (K=6,M=2), "high" (K=8,M=2), "off"
-	Ctx                 context.Context `json:"-"`
+	CrossFECMode        string               `json:"cross_fec_mode"` // "auto", "max" (K=6,M=2), "high" (K=8,M=2), "off"
+	VisualStyle         codec.VisualStyle    `json:"visual_style"`
+	SiteMeta            *packer.SiteMetadata `json:"site_meta,omitempty"` // Zero-Trace Frame-0 button/card metadata
+	Ctx                 context.Context      `json:"-"`
 }
 
 type PublishResult struct {
@@ -2297,6 +2427,36 @@ func (s *Server) PublishSiteToVideo(req PublishOptions, onProgress func(pct int,
 		return nil, err
 	}
 	manifest.CreatedAt = time.Now().Format(time.RFC3339)
+	// Populate Zero-Trace Frame-0 SiteMeta (explicit -> btweb-project.json -> <title> from index.html!)
+	if req.SiteMeta != nil && (strings.TrimSpace(req.SiteMeta.Title) != "" || strings.TrimSpace(req.SiteMeta.Subtitle) != "" || strings.TrimSpace(req.SiteMeta.Category) != "") {
+		manifest.SiteMeta = req.SiteMeta
+	} else if !req.UseDemoSite && strings.TrimSpace(req.FolderPath) != "" {
+		folderClean := strings.Trim(strings.TrimSpace(req.FolderPath), `"`)
+		if rawProj, pErr := os.ReadFile(filepath.Join(folderClean, "btweb-project.json")); pErr == nil {
+			var bp BuilderProject
+			if json.Unmarshal(rawProj, &bp) == nil && strings.TrimSpace(bp.Title) != "" {
+				manifest.SiteMeta = bp.ToSiteMetadata()
+			}
+		}
+	}
+	if manifest.SiteMeta == nil || strings.TrimSpace(manifest.SiteMeta.Title) == "" {
+		for _, inp := range inputs {
+			bName := strings.ToLower(filepath.Base(inp.RelPath))
+			if bName == "index.html" || bName == "index.htm" {
+				rawHTML := inp.Data
+				if len(rawHTML) == 0 && inp.LocalPath != "" {
+					rawHTML, _ = os.ReadFile(inp.LocalPath)
+				}
+				if t := extractHTMLTitle(rawHTML); t != "" {
+					if manifest.SiteMeta == nil {
+						manifest.SiteMeta = &packer.SiteMetadata{}
+					}
+					manifest.SiteMeta.Title = t
+				}
+				break
+			}
+		}
+	}
 	manifestJSON, err := packer.MarshalManifest(manifest)
 	if err != nil {
 		return nil, err
@@ -2329,6 +2489,22 @@ func (s *Server) PublishSiteToVideo(req PublishOptions, onProgress func(pct int,
 	}
 	hostClean := strings.Trim(strings.TrimSpace(req.HostVideoPath), `"`)
 	audioClean := strings.Trim(strings.TrimSpace(req.AudioSource), `"`)
+	var chromaKeyLocal string
+	if req.VisualStyle.ChromaKey.HasMedia() {
+		if onProgress != nil {
+			onProgress(28, "Preparando vídeo/imagem Chroma Key ou Logo em primeiro plano...")
+		}
+		ytOpts := youtube.YtDlpOptions{
+			YtDlpPath:  tools.YtDlpPath,
+			FFmpegPath: tools.FFmpegPath,
+			JSRuntime:  tools.JSRuntime,
+		}
+		ckp, _, ckErr := server.ResolveChromaKeyMedia(tools, ytOpts, req.VisualStyle.ChromaKey.Source)
+		if ckErr != nil {
+			return nil, ckErr
+		}
+		chromaKeyLocal = ckp
+	}
 	durSrc := strings.ToLower(strings.TrimSpace(req.DurationSource))
 	if durSrc == "video" && hostClean != "" {
 		if durSec, dErr := codec.ProbeMediaDuration(tools.FFprobePath, tools.FFmpegPath, hostClean); dErr == nil && durSec > 0.5 {
@@ -2365,6 +2541,7 @@ func (s *Server) PublishSiteToVideo(req PublishOptions, onProgress func(pct int,
 		stats, err := codec.EncodeStreamToVideo(codec.VideoEncodeOptions{
 			Ctx:            req.Ctx,
 			FFmpegPath:     tools.FFmpegPath,
+			FFprobePath:    tools.FFprobePath,
 			OutputPath:     outPath,
 			ResolutionCode: res,
 			ProfileCode:    prof,
@@ -2377,9 +2554,11 @@ func (s *Server) PublishSiteToVideo(req PublishOptions, onProgress func(pct int,
 			MaskIntensity:  maskInt,
 			HideHeaderBar:  req.HideHeaderBar,
 			HostVideoPath:  hostClean,
+			ChromaKeyPath:  chromaKeyLocal,
 			AudioMode:      audioMode,
 			AudioPath:      audioClean,
 			MusicOpts:      musicOpts,
+			VisualStyle:    req.VisualStyle,
 			TargetFrames:   targetFrames,
 			PaddingMode:    padMode,
 			CrossFECMode:   req.CrossFECMode,
@@ -2446,6 +2625,7 @@ func (s *Server) PublishSiteToVideo(req PublishOptions, onProgress func(pct int,
 		st, err := codec.EncodeStreamToVideo(codec.VideoEncodeOptions{
 			Ctx:            req.Ctx,
 			FFmpegPath:     tools.FFmpegPath,
+			FFprobePath:    tools.FFprobePath,
 			OutputPath:     partPath,
 			ResolutionCode: res,
 			ProfileCode:    prof,
@@ -2458,9 +2638,11 @@ func (s *Server) PublishSiteToVideo(req PublishOptions, onProgress func(pct int,
 			MaskIntensity:  maskInt,
 			HideHeaderBar:  req.HideHeaderBar,
 			HostVideoPath:  hostClean,
+			ChromaKeyPath:  chromaKeyLocal,
 			AudioMode:      audioMode,
 			AudioPath:      audioClean,
 			MusicOpts:      musicOpts,
+			VisualStyle:    req.VisualStyle,
 			TargetFrames:   targetFrames,
 			PaddingMode:    padMode,
 			CrossFECMode:   req.CrossFECMode,

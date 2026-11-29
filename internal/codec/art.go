@@ -145,6 +145,12 @@ func clampYUV(v, lo, hi int32) byte {
 // Because it depends strictly on (theme, frameIdx, seed), the decoder regenerates the exact same
 // carrier A(x,y) and subtracts it out (Subtractive Carrier Cancellation) with zero drift!
 func RenderProceduralArt(dst *YUVFrame, frameIdx int, seed uint64, theme uint8, yMin, yMax float64, drawChroma bool) {
+	RenderProceduralArtWithStyle(dst, frameIdx, seed, theme, yMin, yMax, drawChroma, VisualStyle{})
+}
+
+// RenderProceduralArtWithStyle renders procedural art / fractals with optional VisualStyle customization
+// (Hue shift, fractal scale/zoom, constants A/B, focal center X/Y, and free-form motion/hue prompts).
+func RenderProceduralArtWithStyle(dst *YUVFrame, frameIdx int, seed uint64, theme uint8, yMin, yMax float64, drawChroma bool, style VisualStyle) {
 	if theme == ArtThemeNone {
 		if yMax > yMin {
 			mid := clampYUV(int32(math.Round((yMin+yMax)*0.5)), 16, 235)
@@ -160,29 +166,81 @@ func RenderProceduralArt(dst *YUVFrame, frameIdx int, seed uint64, theme uint8, 
 		theme = uint8(1 + (seed % 11))
 	}
 
+	hasGeom := style.HasCustomGeometry()
+	hasHue := style.HasCustomHue()
+	if !hasGeom && !hasHue {
+		switch theme {
+		case ArtThemeWinamp:
+			renderWinampWaves(dst, frameIdx, seed, yMin, yMax, drawChroma)
+		case ArtThemeLightning:
+			renderTeslaLightning(dst, frameIdx, seed, yMin, yMax, drawChroma)
+		case ArtThemeVortex:
+			renderMilkdropVortex(dst, frameIdx, seed, yMin, yMax, drawChroma)
+		case ArtThemeBeach:
+			renderOceanBeach(dst, frameIdx, seed, yMin, yMax, drawChroma)
+		case ArtThemeFlora:
+			renderFloraOrganic(dst, frameIdx, seed, yMin, yMax, drawChroma)
+		case ArtThemeFractal:
+			renderFractalDream(dst, frameIdx, seed, yMin, yMax, drawChroma)
+		case ArtThemeMandelbrot:
+			renderThemeMandelbrot(dst, frameIdx, seed, yMin, yMax, drawChroma)
+		case ArtThemeDeepDreamL2:
+			renderThemeDeepDreamL2(dst, frameIdx, seed, yMin, yMax, drawChroma)
+		case ArtThemeDeepDreamL4:
+			renderThemeDeepDreamL4(dst, frameIdx, seed, yMin, yMax, drawChroma)
+		case ArtThemeJuliaTuring:
+			renderThemeJuliaTuring(dst, frameIdx, seed, yMin, yMax, drawChroma)
+		default:
+			renderAuroraPlasma(dst, frameIdx, seed, yMin, yMax, drawChroma)
+		}
+		return
+	}
+
+	// Styled fractal/DeepDream native renderers (exact mathematical zoom, focus, constants & hue!)
+	switch theme {
+	case ArtThemeMandelbrot:
+		renderThemeMandelbrotStyled(dst, frameIdx, seed, yMin, yMax, drawChroma, style)
+		return
+	case ArtThemeDeepDreamL2:
+		renderThemeDeepDreamL2Styled(dst, frameIdx, seed, yMin, yMax, drawChroma, style)
+		return
+	case ArtThemeDeepDreamL4:
+		renderThemeDeepDreamL4Styled(dst, frameIdx, seed, yMin, yMax, drawChroma, style)
+		return
+	case ArtThemeJuliaTuring:
+		renderThemeJuliaTuringStyled(dst, frameIdx, seed, yMin, yMax, drawChroma, style)
+		return
+	case ArtThemeFractal:
+		renderFractalDreamStyled(dst, frameIdx, seed, yMin, yMax, drawChroma, style)
+		return
+	}
+
+	// Styled classic themes (Aurora, Winamp, Lightning, Vortex, Beach, Flora):
+	// apply motion time-warp, 2D camera focus/zoom/swirl, and studio-safe hue rotation!
+	fx, fy, scale, rotRad, effF := style.EffectiveCamera(frameIdx)
+	effIdx := int(math.Round(effF))
+	if effIdx < 0 {
+		effIdx = -effIdx
+	}
 	switch theme {
 	case ArtThemeWinamp:
-		renderWinampWaves(dst, frameIdx, seed, yMin, yMax, drawChroma)
+		renderWinampWaves(dst, effIdx, seed, yMin, yMax, drawChroma)
 	case ArtThemeLightning:
-		renderTeslaLightning(dst, frameIdx, seed, yMin, yMax, drawChroma)
+		renderTeslaLightning(dst, effIdx, seed, yMin, yMax, drawChroma)
 	case ArtThemeVortex:
-		renderMilkdropVortex(dst, frameIdx, seed, yMin, yMax, drawChroma)
+		renderMilkdropVortex(dst, effIdx, seed, yMin, yMax, drawChroma)
 	case ArtThemeBeach:
-		renderOceanBeach(dst, frameIdx, seed, yMin, yMax, drawChroma)
+		renderOceanBeach(dst, effIdx, seed, yMin, yMax, drawChroma)
 	case ArtThemeFlora:
-		renderFloraOrganic(dst, frameIdx, seed, yMin, yMax, drawChroma)
-	case ArtThemeFractal:
-		renderFractalDream(dst, frameIdx, seed, yMin, yMax, drawChroma)
-	case ArtThemeMandelbrot:
-		renderThemeMandelbrot(dst, frameIdx, seed, yMin, yMax, drawChroma)
-	case ArtThemeDeepDreamL2:
-		renderThemeDeepDreamL2(dst, frameIdx, seed, yMin, yMax, drawChroma)
-	case ArtThemeDeepDreamL4:
-		renderThemeDeepDreamL4(dst, frameIdx, seed, yMin, yMax, drawChroma)
-	case ArtThemeJuliaTuring:
-		renderThemeJuliaTuring(dst, frameIdx, seed, yMin, yMax, drawChroma)
+		renderFloraOrganic(dst, effIdx, seed, yMin, yMax, drawChroma)
 	default:
-		renderAuroraPlasma(dst, frameIdx, seed, yMin, yMax, drawChroma)
+		renderAuroraPlasma(dst, effIdx, seed, yMin, yMax, drawChroma)
+	}
+	if hasGeom {
+		warpYUVCamera(dst, fx, fy, scale, rotRad, drawChroma)
+	}
+	if drawChroma && hasHue {
+		ApplyYUVHueShift(dst, style.EffectiveHueDeg(frameIdx))
 	}
 }
 
@@ -762,22 +820,124 @@ func RenderFractalChromaFields(uvW, uvH, frameIdx int, seed uint64, lo, hi int) 
 	return U, V
 }
 
+// renderFractalDreamStyled renders Sonho Fractal with custom focus, zoom, warp parameters & hue shift.
+func renderFractalDreamStyled(dst *YUVFrame, frameIdx int, seed uint64, yMin, yMax float64, drawChroma bool, style VisualStyle) {
+	w, h := dst.Width, dst.Height
+	Y, U, V := dst.YPlane(), dst.UPlane(), dst.VPlane()
+	uvW, uvH := w/2, h/2
+	s32 := uint32(seed ^ (seed >> 32))
+	fx, fy, sc, rotRad, effF := style.EffectiveCamera(frameIdx)
+	t := effF * 0.045
+	scale := (3.0 + float64((seed>>8)&3)*0.35) / sc
+	warpA := 2.4 + style.FractalParamA*1.4
+	warpB := 2.2 + style.FractalParamB*1.4
+	cosR, sinR := math.Cos(rotRad), math.Sin(rotRad)
+
+	if yMax > yMin {
+		gw := (w + 7) / 8
+		gh := (h + 7) / 8
+		gridY := make([]float64, (gw+1)*(gh+1))
+		ySpan := yMax - yMin
+		for gy := 0; gy <= gh; gy++ {
+			oy := (float64(gy)/float64(gh) - 0.5) * scale
+			for gx := 0; gx <= gw; gx++ {
+				ox := (float64(gx)/float64(gw) - 0.5) * scale * 1.777
+				nx := ox*cosR - oy*sinR + (0.5+fx*0.6)*scale*1.777
+				ny := ox*sinR + oy*cosR + (0.5+fy*0.6)*scale
+				q := fractalFBM3(nx+t*0.5, ny+t*0.35, s32+77)
+				r := fractalFBM3(nx+warpA*q-t*0.3, ny+warpA*q+4.1, s32+409)
+				v := math.Max(0, math.Min(1, (r-0.15)*1.5))
+				gridY[gy*(gw+1)+gx] = yMin + v*ySpan
+			}
+		}
+		loY, hiY := int32(math.Round(yMin)), int32(math.Round(yMax))
+		for y := 0; y < h; y++ {
+			fyP := float64(y) / 8.0
+			iy := int(fyP)
+			wy := fyP - float64(iy)
+			r0 := iy * (gw + 1)
+			r1 := (iy + 1) * (gw + 1)
+			dRow := y * w
+			for x := 0; x < w; x++ {
+				fxP := float64(x) / 8.0
+				ix := int(fxP)
+				wx := fxP - float64(ix)
+				vy := (gridY[r0+ix]*(1-wx)+gridY[r0+ix+1]*wx)*(1-wy) +
+					(gridY[r1+ix]*(1-wx)+gridY[r1+ix+1]*wx)*wy
+				Y[dRow+x] = clampYUV(int32(math.Round(vy)), loY, hiY)
+			}
+		}
+	}
+
+	if !drawChroma {
+		fillNeutralUV(U, V)
+		return
+	}
+
+	gw := (uvW + 3) / 4
+	gh := (uvH + 3) / 4
+	gridCb := make([]float64, (gw+1)*(gh+1))
+	gridCr := make([]float64, (gw+1)*(gh+1))
+	for gy := 0; gy <= gh; gy++ {
+		oy := (float64(gy)/float64(gh) - 0.5) * scale
+		for gx := 0; gx <= gw; gx++ {
+			ox := (float64(gx)/float64(gw) - 0.5) * scale * 1.777
+			nx := ox*cosR - oy*sinR + (0.5+fx*0.6)*scale*1.777
+			ny := ox*sinR + oy*cosR + (0.5+fy*0.6)*scale
+			qx := fractalFBM3(nx+t*0.6, ny-t*0.4, s32)
+			qy := fractalFBM3(nx+5.2-t*0.5, ny+1.3+t*0.7, s32+101)
+			rx := fractalFBM3(nx+warpB*qx+1.7, ny+warpB*qy+9.2, s32+211)
+			ry := fractalFBM3(nx+warpB*qx+8.3, ny+warpB*qy+2.8, s32+307)
+			c1 := math.Max(0, math.Min(1, (rx-0.18)*1.55))
+			c2 := math.Max(0, math.Min(1, (ry-0.18)*1.55))
+			gridCb[gy*(gw+1)+gx] = 48.0 + c1*160.0
+			gridCr[gy*(gw+1)+gx] = 48.0 + c2*160.0
+		}
+	}
+	for y := 0; y < uvH; y++ {
+		fyP := float64(y) / 4.0
+		iy := int(fyP)
+		wy := fyP - float64(iy)
+		r0 := iy * (gw + 1)
+		r1 := (iy + 1) * (gw + 1)
+		dRow := y * uvW
+		for x := 0; x < uvW; x++ {
+			fxP := float64(x) / 4.0
+			ix := int(fxP)
+			wx := fxP - float64(ix)
+			vCb := (gridCb[r0+ix]*(1-wx)+gridCb[r0+ix+1]*wx)*(1-wy) +
+				(gridCb[r1+ix]*(1-wx)+gridCb[r1+ix+1]*wx)*wy
+			vCr := (gridCr[r0+ix]*(1-wx)+gridCr[r0+ix+1]*wx)*(1-wy) +
+				(gridCr[r1+ix]*(1-wx)+gridCr[r1+ix+1]*wx)*wy
+			U[dRow+x] = clampYUV(int32(math.Round(vCb)), 44, 212)
+			V[dRow+x] = clampYUV(int32(math.Round(vCr)), 44, 212)
+		}
+	}
+	if style.HasCustomHue() {
+		ApplyYUVHueShift(dst, style.EffectiveHueDeg(frameIdx))
+	}
+}
+
 // RenderThemeChromaFields generates deterministic chroma planes (Cb, Cr) for ANY procedural art theme
 // (Fractal, Waves, Lightning, Vortex, Beach, Flora, Aurora) mapped cleanly into [lo, hi] so ±delta
 // modulation over a host video's luminance stays blind-decodable and clip-free.
 func RenderThemeChromaFields(uvW, uvH, frameIdx int, seed uint64, theme uint8, lo, hi int) ([]byte, []byte) {
+	return RenderThemeChromaFieldsWithStyle(uvW, uvH, frameIdx, seed, theme, lo, hi, VisualStyle{})
+}
+
+func RenderThemeChromaFieldsWithStyle(uvW, uvH, frameIdx int, seed uint64, theme uint8, lo, hi int, style VisualStyle) ([]byte, []byte) {
 	if theme == ArtThemeNone {
 		U := make([]byte, uvW*uvH)
 		V := make([]byte, uvW*uvH)
 		fillNeutralUV(U, V)
 		return U, V
 	}
-	if theme == ArtThemeAuto || theme == ArtThemeFractal || theme > ArtThemeJuliaTuring {
+	if !style.HasCustomGeometry() && !style.HasCustomHue() && (theme == ArtThemeAuto || theme == ArtThemeFractal || theme > ArtThemeJuliaTuring) {
 		return RenderFractalChromaFields(uvW, uvH, frameIdx, seed, lo, hi)
 	}
 	tmp := NewYUVFrame(uvW*2, uvH*2)
 	// yMin == yMax skips luma work and renders only the deterministic chroma planes (U, V) in [24..232].
-	RenderProceduralArt(tmp, frameIdx, seed, theme, 128.0, 128.0, true)
+	RenderProceduralArtWithStyle(tmp, frameIdx, seed, theme, 128.0, 128.0, true, style)
 	rawU := tmp.UPlane()
 	rawV := tmp.VPlane()
 	U := make([]byte, uvW*uvH)

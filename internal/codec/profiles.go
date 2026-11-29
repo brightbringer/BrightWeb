@@ -29,8 +29,27 @@ const (
 	ProfileArtFullRes2b     ProfileID = 21 // Arte Full-Res Nitida 2-bit (per-pixel ±40/±14 without flattening 8x8 blocks — ideal for DeepDream & Mandelbrot!), 30% FEC
 	ProfileStealthVHS       ProfileID = 22 // Furtivo VHS Analógico — 32x8 horizontal DCT(0,1) scanlines + chroma bleed (zero grade quadrada!), 30% FEC
 	ProfileStealthRain      ProfileID = 23 // Furtivo Chuva em Tela Inteira — 22x26 diagonal falling raindrop PPM streaks (2b/gota, zero grade!), 30% FEC
-	ProfileStealthFilm      ProfileID = 24 // Furtivo Cinema 35mm — 16x16 Hanning-windowed silver-halide grain (zero grade!), 30% FEC
-	ProfileStealthStars     ProfileID = 25 // Furtivo Máscara de Estrelas — 32x30 twinkling starlight overlay (3b/estrela, sem fundo!), 30% FEC
+	ProfileStealthFilm          ProfileID = 24 // Furtivo Cinema 35mm — 16x16 Hanning-windowed silver-halide grain (zero grade!), 30% FEC
+	ProfileStealthStars         ProfileID = 25 // Furtivo Máscara de Estrelas — 32x30 twinkling starlight overlay (3b/estrela, sem fundo!), 30% FEC
+	ProfileStealthVHSTurbo      ProfileID = 26 // Super-VHS Turbo — 16x8 2b orthogonal scanlines + 16x16 2b chroma bleed (6x VHS!), 30% FEC
+	ProfileStealthSepia         ProfileID = 27 // Ruído Sépia Antigo — 8x8 1b vintage film grain + 16x16 2b hue-rotatable Sepia (6x VHS!), 30% FEC
+	ProfileStealthVignette      ProfileID = 28 // Vinheta Noir Degradê — centro HD 100% intocado + degradê óptico P&B ajustável (5.5x VHS!), 30% FEC
+	ProfileStealthVignetteTurbo ProfileID = 29 // Vinheta Noir Turbo — centro HD intocado + degradê P&B + 4b chroma sombra (7.7x VHS!), 30% FEC
+	ProfileStealthCRT           ProfileID = 30 // TV de Tubo / Ímã CRT — scanlines 2b + plasma magnético 4b Walsh-Hadamard (8x VHS!), 30% FEC
+	ProfileStealthDither        ProfileID = 31 // Dither Obra Dinn — 8 padrões de gravura 1-bit em 8x8 (3b/bloco = 12x VHS!), 30% FEC
+	ProfileStealthCCTV          ProfileID = 32 // CCTV / Visão Noturna — Walsh 2D em Y + fósforo verde noturno rotacionável (10x VHS!), 30% FEC
+	ProfileStealthHalftone      ProfileID = 33 // Retícula HQ / Halftone — pontos circulares Ben-Day em 4 quadrantes (8x VHS!), 30% FEC
+	ProfileStealthThermal       ProfileID = 34 // Câmera Térmica FLIR — mapa de calor Ironbow + 4b Y + 4b Walsh UV (8x VHS!), 30% FEC
+	ProfileStealthAnaglyph      ProfileID = 35 // Aberração Cromática 3D — glitch cyberpunk ciano/vermelho + 4b Y + 4b Walsh UV (8x VHS!), 30% FEC
+	ProfileStealthGlass         ProfileID = 36 // Vidro Canelado / Água — ondas senoidais puras DCT(1,0) (6x VHS!), 30% FEC
+	ProfileStealthSnow          ProfileID = 37 // Nevasca / Brasas / Poeira — partículas PPM 16-pos em 16x16 (4x VHS, furtiva!), 30% FEC
+	ProfileStealthWoodcut       ProfileID = 38 // Xilogravura / Cordel — talhos grossos 3b/8x8 (12x VHS · recorde 8.7x VP9!), 30% FEC
+	ProfileStealthHatchManga    ProfileID = 39 // Hachura Mangá P&B — linhas finas 2px em 4 ângulos x 2 polaridades (12x VHS!), 30% FEC
+	ProfileStealthHatchPen      ProfileID = 40 // Bico de Pena / Gravura Clássica — linhas finas em papel antigo (8x VHS!), 30% FEC
+	ProfileStealthHatchColor    ProfileID = 41 // Lápis de Cor / Sketch Colorido — traços de lápis preservando 100% das cores (8x VHS!), 30% FEC
+	ProfileStealthBlueprint     ProfileID = 42 // Blueprint / Desenho Técnico CAD — azul prussiano + contornos brancos + grade (8x VHS!), 30% FEC
+	ProfileStealthGuilloche     ProfileID = 43 // Gravura de Cédula / Guilloché — linhas onduladas estilo dólar intaglio (8x VHS!), 30% FEC
+	ProfileChromaKey            ProfileID = 44 // Chroma Key Foreground Overlay — mapa dinâmico de silhueta 80x45 + dados ópticos em volta (100% cego!), 30% FEC
 )
 
 type Profile struct {
@@ -227,6 +246,139 @@ var Profiles = map[ProfileID]Profile{
 		RSDataBytes: 179, RSParityBytes: 76, DefaultCRF: 24,
 		ArtMode: "stealth-stars", GenerateAudio: false,
 	},
+	ProfileStealthVHSTurbo: {
+		ID: ProfileStealthVHSTurbo, Code: "stealth-vhs-turbo", Name: "📼 Super-VHS Turbo (6× VHS · Scanlines HD + Bleed)",
+		Description: "MÁSCARA ALTA DENSIDADE SUPER-VHS TURBO (6× mais dados que o VHS furtivo · ~6,1 MB/min em 2K @ 15fps): linhas analógicas 16×8 de 4 níveis com projeção ortogonal (mantém 100% da nitidez da imagem) + sangramento de cor horizontal + 30% FEC. 0% de erro mesmo em VP9 CRF 44 sobre imagem estática!",
+		YBlockSize: 16, YLevels: 4, UseChroma: true, ChromaBlockY: 16,
+		RSDataBytes: 179, RSParityBytes: 76, DefaultCRF: 26,
+		ArtMode: "stealth-vhs-turbo", GenerateAudio: false,
+	},
+	ProfileStealthSepia: {
+		ID: ProfileStealthSepia, Code: "stealth-sepia", Name: "🎞️ Ruído Sépia Antigo (6× VHS · Cinema 1920 + Matiz)",
+		Description: "MÁSCARA ALTA DENSIDADE SÉPIA ANTIGO (6× VHS · ~6,1 MB/min em 2K @ 15fps): grão fotográfico binário 8×8 de película anos 1920 + riscos sutis de projetor + tom sépia quente puro (rotacionável pela Matiz para Cianótipo, Esmeralda ou Rubi!). Bitrate VP9 super enxuto e 0% de erro em CRF 44.",
+		YBlockSize: 8, YLevels: 2, UseChroma: true, ChromaBlockY: 16,
+		RSDataBytes: 179, RSParityBytes: 76, DefaultCRF: 26,
+		ArtMode: "stealth-sepia", GenerateAudio: false,
+	},
+	ProfileStealthVignette: {
+		ID: ProfileStealthVignette, Code: "stealth-vignette", Name: "🌘 Vinheta Noir Degradê (5,5× VHS · Centro HD Intocado)",
+		Description: "MÁSCARA FOVEADA VINHETA NOIR (5,5× VHS · ~5,5 MB/min em 2K @ 15fps): o centro oval fica 100% intocado em HD colorido cristalino, com degradê óptico suave pixel a pixel e controle livre de força (Suave → Cinema → Noir P&B). Menor bitrate VP9 de todas as máscaras de alta densidade!",
+		YBlockSize: 8, YLevels: 4, UseChroma: false, ChromaBlockY: 0,
+		RSDataBytes: 179, RSParityBytes: 76, DefaultCRF: 26,
+		ArtMode: "stealth-vignette", GenerateAudio: false,
+	},
+	ProfileStealthVignetteTurbo: {
+		ID: ProfileStealthVignetteTurbo, Code: "stealth-vignette-turbo", Name: "⚡ Vinheta Noir Turbo (7,7× VHS · Centro HD + Chroma Sombra)",
+		Description: "MÁSCARA FOVEADA VINHETA NOIR TURBO (7,7× VHS · ~8,0 MB/min em 2K @ 15fps): mesmo centro HD 100% intocado + degradê óptico ajustável, escondendo +4 bits/bloco no chroma das sombras escuras (grão ISO noturno) com quase metade do bitrate da CRT!",
+		YBlockSize: 8, YLevels: 4, UseChroma: true, ChromaBlockY: 16,
+		RSDataBytes: 179, RSParityBytes: 76, DefaultCRF: 26,
+		ArtMode: "stealth-vignette-turbo", GenerateAudio: false,
+	},
+	ProfileStealthCRT: {
+		ID: ProfileStealthCRT, Code: "stealth-crt", Name: "🧲 TV de Tubo / Ímã CRT (8× VHS · Plasma Magnético)",
+		Description: "MÁSCARA ALTA DENSIDADE TV DE TUBO / ÍMÃ CRT (8× VHS · ~8,6 MB/min em 2K @ 15fps): scanlines e estática fina de fósforo + halos magnéticos suaves de desmagnetização CRT em movimento (Walsh-Hadamard 2D) com suporte completo a rotação de Matiz e 0% de erro em VP9 CRF 44!",
+		YBlockSize: 16, YLevels: 4, UseChroma: true, ChromaBlockY: 16,
+		RSDataBytes: 179, RSParityBytes: 76, DefaultCRF: 26,
+		ArtMode: "stealth-crt", GenerateAudio: false,
+	},
+	ProfileStealthDither: {
+		ID: ProfileStealthDither, Code: "stealth-dither", Name: "🖥️ Dither Obra Dinn (12× VHS · Gravura 1-bit + Matiz)",
+		Description: "RECORDE DE DENSIDADE ESTILIZADA (12× VHS · ~12,9 MB/min em 2K @ 15fps · razão ~9,2× no VP9!): 8 padrões ortogonais de gravura/hachura estilo Return of the Obra Dinn / Macintosh clássico por bloco 8×8, com tom pergaminho rotacionável pela Matiz (Game Boy, terminal âmbar, ciano) e 0% de erro em VP9 CRF 44!",
+		YBlockSize: 8, YLevels: 8, UseChroma: false, ChromaBlockY: 0,
+		RSDataBytes: 179, RSParityBytes: 76, DefaultCRF: 26,
+		ArtMode: "stealth-dither", GenerateAudio: false,
+	},
+	ProfileStealthCCTV: {
+		ID: ProfileStealthCCTV, Code: "stealth-cctv", Name: "📹 CCTV / Visão Noturna (10× VHS · Fósforo Verde + Matiz)",
+		Description: "MÁSCARA CÂMERA DE SEGURANÇA / VISÃO NOTURNA (10× VHS · ~10,4 MB/min em 2K @ 15fps): 100% binária (Walsh-Hadamard 2D em Y + barra de varredura CCTV + fósforo verde noturno rotacionável por Matiz) — tanque contra compressão extrema com 0% de erro em VP9 CRF 44!",
+		YBlockSize: 8, YLevels: 4, UseChroma: true, ChromaBlockY: 16,
+		RSDataBytes: 179, RSParityBytes: 76, DefaultCRF: 26,
+		ArtMode: "stealth-cctv", GenerateAudio: false,
+	},
+	ProfileStealthHalftone: {
+		ID: ProfileStealthHalftone, Code: "stealth-halftone", Name: "📰 Retícula HQ / Halftone Pop-Art (8× VHS · Pontos Ben-Day)",
+		Description: "MÁSCARA QUADRINHOS / POP-ART HALFTONE (8× VHS · ~8,6 MB/min em 2K @ 15fps): pontos circulares Ben-Day estilo Aranhaverso/HQ mantendo cores vivas da imagem (PPM em 4 quadrantes por 8×8), zero aspecto de ruído digital, bitrate VP9 super enxuto e 0% de erro em CRF 44!",
+		YBlockSize: 8, YLevels: 4, UseChroma: false, ChromaBlockY: 0,
+		RSDataBytes: 179, RSParityBytes: 76, DefaultCRF: 26,
+		ArtMode: "stealth-halftone", GenerateAudio: false,
+	},
+	ProfileStealthThermal: {
+		ID: ProfileStealthThermal, Code: "stealth-thermal", Name: "🔥 Câmera Térmica FLIR (8× VHS · Paleta Ironbow + Matiz)",
+		Description: "MÁSCARA INFRAVERMELHO / CÂMERA TÉRMICA FLIR (8× VHS · ~8,6 MB/min em 2K @ 15fps): converte o brilho da cena na paleta científica Ironbow (índigo → carmesim → ouro → branco-quente) com sensor térmico 4b Y + 4b Walsh UV, alternando para Predador/Gelo/Noturno pela Matiz e 0% de erro em VP9 CRF 44!",
+		YBlockSize: 8, YLevels: 2, UseChroma: true, ChromaBlockY: 16,
+		RSDataBytes: 179, RSParityBytes: 76, DefaultCRF: 26,
+		ArtMode: "stealth-thermal", GenerateAudio: false,
+	},
+	ProfileStealthAnaglyph: {
+		ID: ProfileStealthAnaglyph, Code: "stealth-anaglyph", Name: "🌈 Aberração Cromática 3D / Glitch Cyberpunk (8× VHS)",
+		Description: "MÁSCARA CYBERPUNK / ANÁGLIFO 3D (8× VHS · ~8,6 MB/min em 2K @ 15fps): deslocamento real de lente ciano/vermelho nas bordas + pulsos sutis de glitch horizontal + 4b Y + 4b Walsh UV com 0% de erro em H.264 e VP9 CRF 44!",
+		YBlockSize: 16, YLevels: 4, UseChroma: true, ChromaBlockY: 16,
+		RSDataBytes: 179, RSParityBytes: 76, DefaultCRF: 26,
+		ArtMode: "stealth-anaglyph", GenerateAudio: false,
+	},
+	ProfileStealthGlass: {
+		ID: ProfileStealthGlass, Code: "stealth-glass", Name: "💧 Vidro Canelado / Água DCT (6× VHS · Ondas Suaves)",
+		Description: "MÁSCARA VIDRO CANELADO / REFRAÇÃO DE ÁGUA (6× VHS · ~6,1 MB/min em 2K @ 15fps): utiliza ondas cosseno puras DCT(1,0) alinhadas à matemática nativa do H.264/VP9, criando estética orgânica de vidro canelado com cores intactas e 0% de erro em CRF 44!",
+		YBlockSize: 8, YLevels: 2, UseChroma: true, ChromaBlockY: 16,
+		RSDataBytes: 179, RSParityBytes: 76, DefaultCRF: 26,
+		ArtMode: "stealth-glass", GenerateAudio: false,
+	},
+	ProfileStealthSnow: {
+		ID: ProfileStealthSnow, Code: "stealth-snow", Name: "❄️ Nevasca / Brasas / Poeira (4× VHS · Furtiva)",
+		Description: "MÁSCARA FURTIVA DE PARTÍCULAS (4× mais dados que Estrelas/VHS · ~4,3 MB/min em 2K @ 15fps): mantém ~90% da imagem original intacta e limpa, embutindo 4 bits por floco de neve / brasa luminosa em 16 posições por bloco 16×16 (100% recuperável em H.264 e VP9 CRF 44)!",
+		YBlockSize: 16, YLevels: 8, UseChroma: false, ChromaBlockY: 0,
+		RSDataBytes: 179, RSParityBytes: 76, DefaultCRF: 25,
+		ArtMode: "stealth-snow", GenerateAudio: false,
+	},
+	ProfileStealthWoodcut: {
+		ID: ProfileStealthWoodcut, Code: "stealth-woodcut", Name: "🪵 Xilogravura / Cordel (12× VHS · Recorde 8,7× VP9)",
+		Description: "RECORDE DE EFICIÊNCIA EM HACHURA (12× VHS · ~12,9 MB/min em 2K @ 15fps · razão de apenas 8,7× no VP9 CRF 44!): talhos contrastados estilo Literatura de Cordel / gravura em madeira sobre papel kraft (rotacionável pela Matiz) com 0% de erro em H.264 e VP9 CRF 44!",
+		YBlockSize: 8, YLevels: 8, UseChroma: false, ChromaBlockY: 0,
+		RSDataBytes: 179, RSParityBytes: 76, DefaultCRF: 26,
+		ArtMode: "stealth-woodcut", GenerateAudio: false,
+	},
+	ProfileStealthHatchManga: {
+		ID: ProfileStealthHatchManga, Code: "stealth-hatch-manga", Name: "🖍️ Hachura Mangá P&B (12× VHS · Nanquim 3b/8×8)",
+		Description: "HACHURA DE MANGÁ EM NANQUIM (12× VHS · ~12,9 MB/min em 2K @ 15fps): linhas finas ortogonais de 2px em 4 ângulos × 2 polaridades (estilo Berserk/Junji Ito), P&B puro por padrão ou duotone pela Matiz, com 0% de erro em VP9 CRF 44!",
+		YBlockSize: 8, YLevels: 8, UseChroma: false, ChromaBlockY: 0,
+		RSDataBytes: 179, RSParityBytes: 76, DefaultCRF: 26,
+		ArtMode: "stealth-hatch-manga", GenerateAudio: false,
+	},
+	ProfileStealthHatchPen: {
+		ID: ProfileStealthHatchPen, Code: "stealth-hatch-pen", Name: "✒️ Bico de Pena / Gravura Clássica (8× VHS · Papel Antigo)",
+		Description: "GRAVURA CLÁSSICA A BICO DE PENA (8× VHS · ~8,6 MB/min em 2K @ 15fps): traços finos em 0°/90°/+45°/-45° com pressão de tinta proporcional às sombras sobre papel pergaminho (rotacionável pela Matiz) e 0% de erro em VP9 CRF 44!",
+		YBlockSize: 8, YLevels: 4, UseChroma: false, ChromaBlockY: 0,
+		RSDataBytes: 179, RSParityBytes: 76, DefaultCRF: 26,
+		ArtMode: "stealth-hatch-pen", GenerateAudio: false,
+	},
+	ProfileStealthHatchColor: {
+		ID: ProfileStealthHatchColor, Code: "stealth-hatch-color", Name: "🎨 Lápis de Cor / Sketch Colorido (8× VHS · Cores Vivas)",
+		Description: "ILUSTRAÇÃO EM LÁPIS DE COR / SKETCHBOOK (8× VHS · ~8,6 MB/min em 2K @ 15fps): mantém 100% das cores originais da imagem/vídeo com hachura fina em 4 ângulos ortogonais — visual artístico de desenho à mão e 0% de erro em VP9 CRF 44!",
+		YBlockSize: 8, YLevels: 4, UseChroma: false, ChromaBlockY: 0,
+		RSDataBytes: 179, RSParityBytes: 76, DefaultCRF: 26,
+		ArtMode: "stealth-hatch-color", GenerateAudio: false,
+	},
+	ProfileStealthBlueprint: {
+		ID: ProfileStealthBlueprint, Code: "stealth-blueprint", Name: "📐 Blueprint / Desenho Técnico CAD (8× VHS · Contornos)",
+		Description: "PLANTA ARQUITETÔNICA / BLUEPRINT CAD (8× VHS · ~8,6 MB/min em 2K @ 15fps): extrai contornos brancos brilhantes da cena + grade técnica 64px + hachura em 4 direções sobre papel azul prussiano (troque p/ vermelho/verde/ouro na Matiz!) com 0% de erro em VP9 CRF 44!",
+		YBlockSize: 8, YLevels: 4, UseChroma: false, ChromaBlockY: 0,
+		RSDataBytes: 179, RSParityBytes: 76, DefaultCRF: 26,
+		ArtMode: "stealth-blueprint", GenerateAudio: false,
+	},
+	ProfileStealthGuilloche: {
+		ID: ProfileStealthGuilloche, Code: "stealth-guilloche", Name: "💵 Gravura de Cédula / Guilloché (8× VHS · Nota Intaglio)",
+		Description: "GRAVURA DE CÉDULA / INTAGLIO GUILLOCHÉ (8× VHS · ~8,6 MB/min em 2K @ 15fps): linhas onduladas senoidais suaves em 4 direções sobre papel verde-oliva de segurança (estilo retrato de nota de dólar, rotacionável pela Matiz) com bitrate enxuto e 0% de erro em VP9 CRF 44!",
+		YBlockSize: 8, YLevels: 4, UseChroma: false, ChromaBlockY: 0,
+		RSDataBytes: 179, RSParityBytes: 76, DefaultCRF: 26,
+		ArtMode: "stealth-guilloche", GenerateAudio: false,
+	},
+	ProfileChromaKey: {
+		ID: ProfileChromaKey, Code: "chromakey-overlay", Name: "🟢 Chroma Key em Primeiro Plano (Silhueta Dinâmica 100% Cega)",
+		Description: "VÍDEO/IMAGEM COM FUNDO REMOVIDO NA FRENTE DOS DADOS: detecta a silhueta frame a frame (verde, azul ou cor escolhida + despill anti-halo) e preenche 100% do espaço livre com dados ópticos protegidos por RS(255,179) — decodificação 100% cega!",
+		YBlockSize: 8, YLevels: 4, UseChroma: false, ChromaBlockY: 0,
+		RSDataBytes: 179, RSParityBytes: 76, DefaultCRF: 26,
+		ArtMode: "chromakey-overlay", GenerateAudio: false,
+	},
 	ProfileYCbCrFast: {
 		ID: ProfileYCbCrFast, Code: "ycbcr-fast", Name: "Alta Densidade 4×4 (Uso Local / Avançado)",
 		Description: "Em relação ao padrão (8 Tons): gera 4× menos frames (velocidade extrema apenas para uso local), mas o MP4 fica bem pesado e a segurança para YouTube é BAIXA — a recompressão do YouTube costuma destruir blocos 4×4.",
@@ -259,6 +411,24 @@ func ListProfiles() []Profile {
 		ProfileY6Gray,
 		ProfileY4Gray,
 		ProfileArtFullRes2b,
+		ProfileStealthVignette,
+		ProfileStealthVignetteTurbo,
+		ProfileStealthHalftone,
+		ProfileStealthWoodcut,
+		ProfileStealthHatchManga,
+		ProfileStealthHatchColor,
+		ProfileStealthHatchPen,
+		ProfileStealthBlueprint,
+		ProfileStealthGuilloche,
+		ProfileStealthDither,
+		ProfileStealthCCTV,
+		ProfileStealthThermal,
+		ProfileStealthAnaglyph,
+		ProfileStealthGlass,
+		ProfileStealthSnow,
+		ProfileStealthVHSTurbo,
+		ProfileStealthSepia,
+		ProfileStealthCRT,
 		ProfileStealthStars,
 		ProfileStealthRain,
 		ProfileStealthVHS,
